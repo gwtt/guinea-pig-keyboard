@@ -166,6 +166,8 @@ import AppKit
     precondition(NetworkKeyCodes.scan(for: 0) == 30 && NetworkKeyCodes.scan(for: 49) == 57 &&
                  NetworkKeyCodes.scan(for: 62) == 285 && NetworkKeyCodes.scan(for: 76) == 284 &&
                  NetworkKeyCodes.scan(for: 110) == 349)
+    precondition(NetworkKeyCodes.isFunctionKey(scan: 57) && NetworkKeyCodes.isFunctionKey(scan: 0x148))
+    precondition(!NetworkKeyCodes.isFunctionKey(scan: 30) && !NetworkKeyCodes.isFunctionKey(scan: 2))
     print("Verified cross-platform activity packets, key codes, pause and expiry")
     _ = NSApplication.shared
     let settings = PetSettingsViewController()
@@ -302,6 +304,18 @@ import AppKit
                      keys: 98_765, clicks: 3,
                      peers: [], networkStatus: "私密房间 · 1/16", roomCode: invite, roomConnected: true, nickname: "")
     let nextTexts = visibleText()
+    guard let roomKeyboard = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "点此使用房间键盘" }) else {
+        fatalError("缺少房间键盘")
+    }
+    precondition(!roomKeyboard.isHiddenOrHasHiddenAncestor)
+    var roomKey: UInt16?
+    settings.onRoomKey = { roomKey = $0 }
+    if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                    windowNumber: 0, context: nil, characters: "a",
+                                    charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) {
+        roomKeyboard.keyDown(with: press)
+    }
+    precondition(roomKey == 0, "房间键盘应转发 A 的物理键位")
     precondition(nextTexts.contains { $0.stringValue == "私密房间 · 1/16" })
     precondition(!nextTexts.contains { $0.stringValue == "长毛黄白 · bbbb" })
     guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "同步敲击和点击动画" }) else {

@@ -174,6 +174,7 @@ namespace WheekKeys
                 case 40: scan = 38; break;
                 case 41: scan = 1; break;
                 case 53: scan = 52; break;
+                case 0x11c: scan = 0x1c; break;
                 case 0x15c: scan = 0x138; break;
             }
             KeySpec key;

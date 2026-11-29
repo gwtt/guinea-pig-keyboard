@@ -104,6 +104,7 @@ final class PetSettingsViewController: NSViewController {
     var onClickThroughChange: ((Bool) -> Void)?
     var onLoginAtStartupChange: ((Bool) -> Void)?
     var onShareActivityChange: ((Bool) -> Void)?
+    var onRoomKey: ((UInt16) -> Void)?
     var onCreateRoom: ((Bool) -> Void)?
     var onJoinRoom: ((String) -> Void)?
     var onJoinPublicRoom: ((RoomDirectory.Entry) -> Void)?
@@ -131,7 +132,12 @@ final class PetSettingsViewController: NSViewController {
     private var loginRegistered = false
 
     private let shareSwitch = NSButton(checkboxWithTitle: "同步敲击和点击动画", target: nil, action: nil)
-    private let privacyHint = NSTextField(wrappingLabelWithString: "具体键位只在本机处理。进入房间后会分享昵称、外观和累计次数。开启同步后，好友还会看到通用敲击和鼠标点击动画。")
+    private let privacyHint = NSTextField(wrappingLabelWithString: "同步时，空格、回车等功能键显示原键帽。桌面打字时，小猪轮换敲键。在房间键盘上敲字母、数字，好友会看到你敲的键。")
+    private let roomKeyboard = RoomKeyboardButton(title: "点此使用房间键盘", target: nil, action: nil)
+    var roomKeyboardFocused: Bool {
+        !roomKeyboard.isHiddenOrHasHiddenAncestor && roomKeyboard.window?.isKeyWindow == true &&
+        roomKeyboard.window?.firstResponder === roomKeyboard
+    }
     private let tabs = NSSegmentedControl(labels: ["外观", "设置", "联机", "关于"], trackingMode: .selectOne, target: nil, action: nil)
     private let appearancePage = NSView()
     private let settingsPage = NSView()
@@ -392,12 +398,17 @@ final class PetSettingsViewController: NSViewController {
         shareSwitch.target = self
         shareSwitch.action = #selector(toggleShareActivity(_:))
         shareSwitch.font = .systemFont(ofSize: 12)
-        add(shareSwitch, x: 18, top: 204, width: 280, height: 22, to: roomPage)
+        add(shareSwitch, x: 18, top: 204, width: 152, height: 22, to: roomPage)
         shareTop = roomPage.constraints.first { ($0.firstItem as? NSView) === shareSwitch && $0.firstAttribute == .top }
         privacyHint.font = .systemFont(ofSize: 9.5)
         privacyHint.textColor = mutedBrown
         add(privacyHint, x: 18, top: 226, width: 280, height: 38, to: roomPage)
         privacyTop = roomPage.constraints.first { ($0.firstItem as? NSView) === privacyHint && $0.firstAttribute == .top }
+        roomKeyboard.target = self
+        roomKeyboard.action = #selector(focusRoomKeyboard)
+        roomKeyboard.font = .systemFont(ofSize: 10)
+        roomKeyboard.onKey = { [weak self] code in self?.onRoomKey?(code) }
+        add(roomKeyboard, x: 172, top: 88, width: 126, height: 22, to: roomPage)
         networkMessage.font = .systemFont(ofSize: 11)
         networkMessage.textColor = NSColor(calibratedRed: 0.65, green: 0.30, blue: 0.22, alpha: 1)
         networkMessage.lineBreakMode = .byTruncatingTail
@@ -450,6 +461,7 @@ final class PetSettingsViewController: NSViewController {
                  shareActivityAvailable: Bool = true, roomPublic: Bool = false) {
         shareSwitch.state = shareActivity ? .on : .off
         shareSwitch.isEnabled = shareActivityAvailable
+        roomKeyboard.isHidden = !roomConnected || !shareActivity
         inRoom = roomCode != nil
         lobby.isHidden = inRoom
         partnersHeading.isHidden = !inRoom
@@ -717,6 +729,7 @@ final class PetSettingsViewController: NSViewController {
     @objc private func toggleClickThrough(_ sender: NSButton) { onClickThroughChange?(sender.state == .on) }
     func setNetworkError(_ message: String) { networkError = message }
     @objc private func toggleShareActivity(_ sender: NSButton) { onShareActivityChange?(sender.state == .on) }
+    @objc private func focusRoomKeyboard() { roomKeyboard.window?.makeFirstResponder(roomKeyboard) }
     @objc private func createRoomAction(_ sender: NSButton) { networkError = ""; onCreateRoom?(sender.tag == 1) }
     @objc private func joinRoomAction() { networkError = ""; onJoinRoom?(joinCode.stringValue) }
     @objc private func exitRoomAction() { onExitRoom?() }
@@ -787,6 +800,30 @@ extension PetSkin {
         if isCustom { return 3 }
         if isProne { return 2 }
         return id.hasPrefix("pixel-longhair-") ? 1 : 0
+    }
+}
+
+private final class RoomKeyboardButton: NSButton {
+    var onKey: ((UInt16) -> Void)?
+    override var acceptsFirstResponder: Bool { true }
+    override func becomeFirstResponder() -> Bool {
+        guard super.becomeFirstResponder() else { return false }
+        title = "正在分享房间键位"
+        return true
+    }
+    override func resignFirstResponder() -> Bool {
+        guard super.resignFirstResponder() else { return false }
+        title = "点此使用房间键盘"
+        return true
+    }
+    override func keyDown(with event: NSEvent) {
+        if !event.isARepeat { onKey?(event.keyCode) }
+        if event.keyCode == 48 || event.keyCode == 53 { super.keyDown(with: event) }
+    }
+    override func flagsChanged(with event: NSEvent) {
+        if event.keyCode == 57 || CGEventSource.keyState(.combinedSessionState, key: event.keyCode) {
+            onKey?(event.keyCode)
+        }
     }
 }
 

@@ -84,7 +84,7 @@ final class FriendDesktop {
             if !friend.window.isVisible { friend.window.orderFrontRegardless() }
             if let action = action {
                 switch action {
-                case .key(let code): friend.pet.pressKey(code)
+                case .key(let code): friend.pet.pressFriendKey(code)
                 case .anonymousKey: friend.pet.pressAnonymousKey(showBubble: true)
                 case .click(let right): friend.pet.clickMouse(right: right)
                 }

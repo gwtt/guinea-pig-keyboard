@@ -222,7 +222,8 @@ namespace WheekKeys
                 if (IsVisible) scene.LocalKeyDown(scan);
                 if (keyCount < long.MaxValue) keyCount++;
                 settingsDirty = true;
-                peers.RecordTyping(now);
+                if (settingsWindow == null || !settingsWindow.RoomKeyboardFocused)
+                    peers.RecordDesktopKey(scan, now);
             }
             if (IsVisible) scene.PressKey(scan);
         }
@@ -234,6 +235,8 @@ namespace WheekKeys
             peers.RecordClick(right, clock.Elapsed.TotalSeconds);
             if (IsVisible) scene.ClickMouse(right);
         }
+
+        internal void PressRoomKey(int scan) { peers.RecordRoomKey(scan, clock.Elapsed.TotalSeconds); }
 
         private void ApplyWindowStyles(IntPtr handle)
         {

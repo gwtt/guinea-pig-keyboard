@@ -44,6 +44,8 @@ namespace WheekKeys
         private RoomDirectory.Entry[] publicEntries = new RoomDirectory.Entry[0];
         private double nextDirectoryRefresh;
         private ToggleButton shareSwitch;
+        private Button roomKeyboard;
+        internal bool RoomKeyboardFocused { get { return IsActive && roomKeyboard.IsVisible && roomKeyboard.IsKeyboardFocused; } }
         private bool refreshingShareSwitch;
         private Button copy;
         private string formMessage;
@@ -131,10 +133,16 @@ namespace WheekKeys
             });
             controls.Children.Add(BuildToggleRow("同步敲击和点击动画", shareSwitch));
             TextBlock privacyHint = Label(10, Muted);
-            privacyHint.Text = "具体键位只在本机处理。进入房间后会分享昵称、外观和累计次数。开启同步后，好友还会看到通用敲击和鼠标点击动画。";
+            privacyHint.Text = "同步时，空格、回车等功能键显示原键帽。桌面打字时，小猪轮换敲键。在房间键盘上敲字母、数字，好友会看到你敲的键。";
             privacyHint.TextWrapping = TextWrapping.Wrap;
             privacyHint.Margin = new Thickness(1, 2, 1, 0);
             controls.Children.Add(privacyHint);
+            roomKeyboard = ActionButton("点此使用房间键盘", SageSoft, delegate { roomKeyboard.Focus(); });
+            TextBlock keyboardLabel = (TextBlock)roomKeyboard.Content;
+            roomKeyboard.GotKeyboardFocus += delegate { keyboardLabel.Text = "房间键盘 · 正在分享键位"; };
+            roomKeyboard.LostKeyboardFocus += delegate { keyboardLabel.Text = "点此使用房间键盘"; };
+            roomKeyboard.PreviewKeyDown += OnRoomKeyDown;
+            controls.Children.Add(roomKeyboard);
 
             StackPanel content = new StackPanel();
             content.Children.Add(controls);
@@ -158,6 +166,24 @@ namespace WheekKeys
             page.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
             return page;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern uint MapVirtualKey(uint code, uint mapping);
+
+        private void OnRoomKeyDown(object sender, KeyEventArgs e)
+        {
+            if (!RoomKeyboardFocused) return;
+            Key key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey :
+                e.Key == Key.DeadCharProcessed ? e.DeadCharProcessedKey : e.Key;
+            if (!e.IsRepeat)
+            {
+                uint physical = MapVirtualKey((uint)KeyInterop.VirtualKeyFromKey(key), 4);
+                int scan = (int)(physical & 0xff);
+                if ((physical & 0xff00) != 0) scan |= 0x100;
+                owner.PressRoomKey(scan);
+            }
+            if (key != Key.Tab && key != Key.Escape) e.Handled = true;
         }
 
         private Button RoomChoice(string title, string description, bool isPublic)
@@ -374,6 +400,7 @@ namespace WheekKeys
             refreshingShareSwitch = true;
             shareSwitch.IsChecked = network.ShareActivity;
             shareSwitch.IsEnabled = network.ShareActivityAvailable;
+            roomKeyboard.Visibility = network.RoomConnected && network.ShareActivity ? Visibility.Visible : Visibility.Collapsed;
             refreshingShareSwitch = false;
             invitation.Visibility = network.RoomConnected ? Visibility.Visible : Visibility.Collapsed;
             if (inRoom)
