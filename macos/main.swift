@@ -352,7 +352,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 if !self.peers.roomPublic { self.defaults.set(value, forKey: "shareActivity") }
                 self.refreshSettings()
             }
-            created.onRoomKey = { [weak self] code in self?.peers.recordRoomKey(code) }
             created.onSaveNickname = { [weak self] value in
                 guard let self = self, let normalized = LocalPeers.normalizedNickname(value) else { return false }
                 self.nickname = normalized
@@ -540,9 +539,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 anonymousInput.notePrecise()
                 incrementKeyCount()
                 pet.localKeyDown(code)
-                pet.pressKey(code)
-                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
-            } else { pet.pressKey(code) }
+            }
+            pet.pressKey(code)
+            peers.recordKey(code)
         case .flagsChanged:
             pet.noteInput(ProcessInfo.processInfo.systemUptime)
             let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
@@ -551,7 +550,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
+                peers.recordKey(code)
             } else if [54, 55, 56, 58, 59, 60, 61, 62, 63].contains(code) {
                 if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(code)) {
                     if heldModifiers.insert(code).inserted {
@@ -559,7 +558,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                         incrementKeyCount()
                         pet.localKeyDown(code)
                         pet.pressKey(code)
-                        if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
+                        peers.recordKey(code)
                     }
                 } else { heldModifiers.remove(code) }
             }

@@ -44,14 +44,6 @@ namespace WheekKeys
         private RoomDirectory.Entry[] publicEntries = new RoomDirectory.Entry[0];
         private double nextDirectoryRefresh;
         private ToggleButton shareSwitch;
-        internal bool RoomPageReceivesKeys
-        {
-            get
-            {
-                return IsActive && IsKeyboardFocusWithin && networkPage.IsVisible && owner.Network.RoomConnected &&
-                    owner.Network.ShareActivity && !(Keyboard.FocusedElement is TextBoxBase);
-            }
-        }
         private bool refreshingShareSwitch;
         private Button copy;
         private string formMessage;
@@ -63,7 +55,7 @@ namespace WheekKeys
 
         private DockPanel BuildNetworkPage()
         {
-            DockPanel page = new DockPanel { Focusable = true };
+            DockPanel page = new DockPanel();
             StackPanel controls = new StackPanel { Margin = new Thickness(2, 0, 2, 9) };
             Button leave = ActionButton("退出房间", Paper2, delegate {
                 owner.Network.Dispose();
@@ -137,13 +129,12 @@ namespace WheekKeys
             shareSwitch = MakeSwitch(owner.Network.ShareActivity, delegate(bool value) {
                 if (!refreshingShareSwitch) owner.Network.ShareActivity = value;
             });
-            controls.Children.Add(BuildToggleRow("同步敲击和点击动画", shareSwitch));
+            controls.Children.Add(BuildToggleRow("同步按键和鼠标动作", shareSwitch));
             TextBlock privacyHint = Label(10, Muted);
-            privacyHint.Text = "在联机页按键，好友的小猪会敲同一个键。";
+            privacyHint.Text = "开启后，游戏和其他应用里的按键与鼠标点击也会同步给房间里的好友。";
             privacyHint.TextWrapping = TextWrapping.Wrap;
             privacyHint.Margin = new Thickness(1, 2, 1, 0);
             controls.Children.Add(privacyHint);
-            PreviewKeyDown += OnRoomKeyDown;
 
             StackPanel content = new StackPanel();
             content.Children.Add(controls);
@@ -167,20 +158,6 @@ namespace WheekKeys
             page.Children.Add(new ScrollViewer { Content = content, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
             return page;
-        }
-
-        [DllImport("user32.dll")]
-        private static extern uint MapVirtualKey(uint code, uint mapping);
-
-        private void OnRoomKeyDown(object sender, KeyEventArgs e)
-        {
-            if (!RoomPageReceivesKeys || e.IsRepeat) return;
-            Key key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey :
-                e.Key == Key.DeadCharProcessed ? e.DeadCharProcessedKey : e.Key;
-            uint physical = MapVirtualKey((uint)KeyInterop.VirtualKeyFromKey(key), 4);
-            int scan = (int)(physical & 0xff);
-            if ((physical & 0xff00) != 0) scan |= 0x100;
-            owner.PressRoomKey(scan);
         }
 
         private Button RoomChoice(string title, string description, bool isPublic)
@@ -230,7 +207,6 @@ namespace WheekKeys
             formMessage = null;
             ((TextBlock)copy.Content).Text = "复制房间码";
             RefreshActivity();
-            networkPage.Focus();
         }
 
         private void StopRoomDiscovery()

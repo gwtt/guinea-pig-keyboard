@@ -105,7 +105,6 @@ final class PetSettingsViewController: NSViewController {
     var onClickThroughChange: ((Bool) -> Void)?
     var onLoginAtStartupChange: ((Bool) -> Void)?
     var onShareActivityChange: ((Bool) -> Void)?
-    var onRoomKey: ((UInt16) -> Void)?
     var onCreateRoom: ((Bool) -> Void)?
     var onJoinRoom: ((String) -> Void)?
     var onJoinPublicRoom: ((RoomDirectory.Entry) -> Void)?
@@ -135,14 +134,8 @@ final class PetSettingsViewController: NSViewController {
     private let loginMessage = NSTextField(labelWithString: "")
     private var loginRegistered = false
 
-    private let shareSwitch = NSButton(checkboxWithTitle: "同步敲击和点击动画", target: nil, action: nil)
-    private let privacyHint = NSTextField(wrappingLabelWithString: "在联机页按键，好友的小猪会敲同一个键。")
-    private var roomKeyMonitor: Any?
-    private var sharesRoomKeys = false
-    var roomPageReceivesKeys: Bool {
-        guard sharesRoomKeys, !roomPage.isHidden, let window = roomPage.window else { return false }
-        return window.isKeyWindow && !(window.firstResponder is NSText)
-    }
+    private let shareSwitch = NSButton(checkboxWithTitle: "同步按键和鼠标动作", target: nil, action: nil)
+    private let privacyHint = NSTextField(wrappingLabelWithString: "开启后，游戏和其他应用里的按键与鼠标点击也会同步给房间里的好友。")
     private let tabs = NSSegmentedControl(labels: ["外观", "设置", "联机", "关于"], trackingMode: .selectOne, target: nil, action: nil)
     private let appearancePage = NSView()
     private let settingsPage = NSView()
@@ -438,7 +431,7 @@ final class PetSettingsViewController: NSViewController {
         shareSwitch.target = self
         shareSwitch.action = #selector(toggleShareActivity(_:))
         shareSwitch.font = .systemFont(ofSize: 12)
-        add(shareSwitch, x: 18, top: 204, width: 152, height: 22, to: roomPage)
+        add(shareSwitch, x: 18, top: 204, width: 280, height: 22, to: roomPage)
         shareTop = roomPage.constraints.first { ($0.firstItem as? NSView) === shareSwitch && $0.firstAttribute == .top }
         privacyHint.font = .systemFont(ofSize: 9.5)
         privacyHint.textColor = mutedBrown
@@ -496,7 +489,6 @@ final class PetSettingsViewController: NSViewController {
                  shareActivityAvailable: Bool = true, roomPublic: Bool = false) {
         shareSwitch.state = shareActivity ? .on : .off
         shareSwitch.isEnabled = shareActivityAvailable
-        sharesRoomKeys = roomConnected && shareActivity
         inRoom = roomCode != nil
         lobby.isHidden = inRoom
         partnersHeading.isHidden = !inRoom
@@ -693,35 +685,16 @@ final class PetSettingsViewController: NSViewController {
         settingsPage.isHidden = tabs.selectedSegment != 1
         roomPage.isHidden = tabs.selectedSegment != 2
         groupPage.isHidden = tabs.selectedSegment != 3
-        if !roomPage.isHidden && inRoom { view.window?.makeFirstResponder(view) }
         refreshDirectory()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
-        if roomKeyMonitor == nil {
-            roomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
-                self?.handleRoomKey(event)
-                return event
-            }
-        }
         refreshDirectory()
-    }
-
-    func handleRoomKey(_ event: NSEvent) {
-        guard roomPageReceivesKeys, event.window === roomPage.window else { return }
-        switch event.type {
-        case .keyDown where !event.isARepeat:
-            onRoomKey?(event.keyCode)
-        case .flagsChanged where event.keyCode == 57 || CGEventSource.keyState(.combinedSessionState, key: event.keyCode):
-            onRoomKey?(event.keyCode)
-        default: break
-        }
     }
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
-        if let monitor = roomKeyMonitor { NSEvent.removeMonitor(monitor); roomKeyMonitor = nil }
         directory = nil
         showPublicRooms([])
     }

@@ -166,15 +166,14 @@ import AppKit
     precondition(!apply("WS1|\(ownID)|drawn-tricolor|1", now: 18) && namedPeers.count == 1)
     precondition(apply("WA1|\(remoteID)|6|k511", now: 19))
     precondition(namedPeers[remoteID]?.takeAction(now: 19) == .anonymousKey)
-    precondition(NetworkKeyCodes.scan(for: 0) == 30 && NetworkKeyCodes.scan(for: 49) == 57 &&
+    precondition(apply("WA1|\(remoteID)|7|k16", now: 19.1))
+    precondition(namedPeers[remoteID]?.takeAction(now: 19.1) == .key(12))
+    precondition(NetworkKeyCodes.scan(for: 0) == 30 && NetworkKeyCodes.scan(for: 12) == 16 &&
+                 NetworkKeyCodes.keyCode(for: 16) == 12 && NetworkKeyCodes.scan(for: 49) == 57 &&
                  NetworkKeyCodes.scan(for: 62) == 285 && NetworkKeyCodes.scan(for: 76) == 284 &&
                  NetworkKeyCodes.scan(for: 110) == 349)
-    precondition(NetworkKeyCodes.isFunctionKey(scan: 57) && NetworkKeyCodes.isFunctionKey(scan: 0x148))
-    precondition(!NetworkKeyCodes.isFunctionKey(scan: 30) && !NetworkKeyCodes.isFunctionKey(scan: 2))
     print("Verified cross-platform activity packets, key codes, pause and expiry")
-    let application = NSApplication.shared
-    application.setActivationPolicy(.accessory)
-    application.finishLaunching()
+    _ = NSApplication.shared
     let settings = PetSettingsViewController()
     let settingsView = settings.view
     func descendants(_ view: NSView) -> [NSView] {
@@ -310,31 +309,9 @@ import AppKit
                      peers: [], networkStatus: "私密房间 · 1/16", roomCode: invite, roomConnected: true, nickname: "")
     let nextTexts = visibleText()
     precondition(!controls.contains { $0.title.contains("房间键盘") })
-    let settingsWindow = NSWindow(contentViewController: settings)
-    settingsWindow.makeKeyAndOrderFront(nil)
-    application.activate(ignoringOtherApps: true)
-    let focusDeadline = Date(timeIntervalSinceNow: 5)
-    while !settingsWindow.isKeyWindow && Date() < focusDeadline {
-        if let event = application.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05),
-                                             inMode: .default, dequeue: true) {
-            application.sendEvent(event)
-        }
-    }
-    precondition(settingsWindow.isKeyWindow, "测试设置窗口未获得键盘焦点")
-    precondition(settingsWindow.makeFirstResponder(settingsView) && settings.roomPageReceivesKeys,
-                 "已连接的联机页未准备好接收按键")
-    var roomKey: UInt16?
-    settings.onRoomKey = { roomKey = $0 }
-    if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                    windowNumber: settingsWindow.windowNumber, context: nil, characters: "a",
-                                    charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) {
-        application.sendEvent(press)
-    }
-    precondition(roomKey == 0, "联机页直接按 A 应同步实际键位")
-    settingsWindow.orderOut(nil)
     precondition(nextTexts.contains { $0.stringValue == "私密房间 · 1/16" })
     precondition(!nextTexts.contains { $0.stringValue == "长毛黄白 · bbbb" })
-    guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "同步敲击和点击动画" }) else {
+    guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "同步按键和鼠标动作" }) else {
         fatalError("Activity sharing switch missing")
     }
     var shared = true

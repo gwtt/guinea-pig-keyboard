@@ -148,6 +148,8 @@ internal static class FriendDesktopSmokeTest
             Check((Point)right.GetType().GetField("Target").GetValue(right) == qTarget && HasText(DrawScene(remote, right), 'Q'),
                 "好友的爪子落在 Q 上并显示 Q 气泡");
             Check(label.Visibility==Visibility.Visible && label.Text=="像素黄白","desktop label is just the friend name");
+            owner.Width = 155; owner.Height = 155 * 308.0 / 400;
+            Pump(owner); Call(stage, "Update", network, 1.3, true, true); Pump(owner);
             read.Invoke(network, new object[] { "WA1|" + id + "|3|k511,k511", 1.32 });
             Call(stage, "Update", network, 1.32, true, true);
             Point firstTarget = (Point)right.GetType().GetField("Target").GetValue(right);
@@ -155,8 +157,6 @@ internal static class FriendDesktopSmokeTest
             Call(stage, "Update", network, 1.38, true, true);
             Check((int)left.GetType().GetField("Scan").GetValue(left) == 0x24 &&
                 (Point)left.GetType().GetField("Target").GetValue(left) != firstTarget, "next anonymous tap presses J at another position");
-            owner.Width = 155; owner.Height = 155 * 308.0 / 400;
-            Pump(owner); Call(stage, "Update", network, 1.3, true, true); Pump(owner);
             var bubbleDrawing = DrawScene(remote, left);
             Check(HasText(bubbleDrawing, 'J'), "旧版好友的气泡显示爪子敲到的 J");
             CheckBubbleEdges(bubbleDrawing, 155, Get(remote, "Desk"));

@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gwtt/guinea-pig-keyboard/releases"><img src="docs/badges/version.svg" alt="仓库版本 v0.2.3"></a>
+  <a href="https://github.com/gwtt/guinea-pig-keyboard/releases"><img src="docs/badges/version.svg" alt="仓库版本 v0.2.4"></a>
   <a href="https://github.com/gwtt/guinea-pig-keyboard/actions/workflows/windows.yml"><img src="https://github.com/gwtt/guinea-pig-keyboard/actions/workflows/windows.yml/badge.svg?branch=main" alt="Windows 与 macOS 实时构建状态"></a>
 </p>
 
@@ -41,9 +41,7 @@ Windows 和 macOS 都有 22 款内置外观，其中 8 款是手绘趴趴猪，�
 
 ### 隐私说明
 
-加入房间后会分享昵称、外观和累计次数。开启「同步敲击和点击动画」后，好友能看到小猪的键鼠动作。打开「按键气泡」，就能看到小猪敲到的键帽。
-
-在「联机」页直接按键，好友的小猪会敲对应键位，气泡显示键名。切回其他应用时，空格、回车、方向键等功能键仍显示原键帽，普通打字会让小猪轮换着敲不同的键。只提供敲击动作的旧版好友也会显示轮换动画。桌宠不保存逐键记录或笔迹。
+加入房间后会分享昵称、外观和累计次数。私密房间默认开启「同步按键和鼠标动作」，公开房间默认关闭；开启后，你在游戏和其他应用里的按键与鼠标点击会同步给房间里的好友，好友的小猪会敲同一个键，打开「按键气泡」也会显示对应键帽。桌宠不保存逐键记录或笔迹。
 
 非盈利的vibe项目，纯粹分享给同样喜欢荷兰猪的朋友。
 

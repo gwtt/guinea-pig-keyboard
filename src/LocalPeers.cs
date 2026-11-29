@@ -104,28 +104,9 @@ namespace WheekKeys
 
         public void RefreshState() { nextSend = 0; }
 
-        internal static bool IsFunctionKey(int scan)
+        public void RecordKey(int scan, double now)
         {
-            switch (scan)
-            {
-                case 0x01: case 0x0e: case 0x0f: case 0x1c: case 0x11c: case 0x39:
-                case 0x1d: case 0x11d: case 0x2a: case 0x36: case 0x38: case 0x138:
-                case 0x3a: case 0x15b: case 0x15c: case 0x15d: case 0x57: case 0x58:
-                case 0x147: case 0x148: case 0x149: case 0x14b: case 0x14d: case 0x14f:
-                case 0x150: case 0x151: case 0x152: case 0x153:
-                    return true;
-            }
-            return scan >= 0x3b && scan <= 0x44;
-        }
-
-        public void RecordDesktopKey(int scan, double now)
-        {
-            RecordAction('k', now, IsFunctionKey(scan) ? scan : AnonymousKeyScan);
-        }
-
-        public void RecordRoomKey(int scan, double now)
-        {
-            RecordAction('k', now, scan > 0 && scan < AnonymousKeyScan ? scan : AnonymousKeyScan);
+            if (scan > 0 && scan < AnonymousKeyScan) RecordAction('k', now, scan);
         }
 
         public void RecordClick(bool right, double now) { RecordAction(right ? 'r' : 'l', now, 0); }
