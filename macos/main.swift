@@ -525,7 +525,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                if settingsController?.roomKeyboardFocused != true { peers.recordDesktopKey(code) }
+                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
             } else { pet.pressKey(code) }
         case .flagsChanged:
             pet.noteInput(ProcessInfo.processInfo.systemUptime)
@@ -535,7 +535,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                if settingsController?.roomKeyboardFocused != true { peers.recordDesktopKey(code) }
+                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
             } else if [54, 55, 56, 58, 59, 60, 61, 62, 63].contains(code) {
                 if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(code)) {
                     if heldModifiers.insert(code).inserted {
@@ -543,7 +543,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                         incrementKeyCount()
                         pet.localKeyDown(code)
                         pet.pressKey(code)
-                        if settingsController?.roomKeyboardFocused != true { peers.recordDesktopKey(code) }
+                        if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
                     }
                 } else { heldModifiers.remove(code) }
             }

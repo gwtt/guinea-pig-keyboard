@@ -242,6 +242,7 @@ namespace WheekKeys
                 tab.FontWeight = FontWeights.SemiBold;
                 page.Visibility = Visibility.Visible;
                 RefreshActivity();
+                if (page == networkPage && owner.Network.RoomConnected) page.Focus();
             };
             tab.Unchecked += delegate
             {

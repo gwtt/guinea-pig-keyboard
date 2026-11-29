@@ -140,12 +140,19 @@ internal static class FriendDesktopSmokeTest
             object left=Field(remote,"left"),right=Field(remote,"right");
             Check((int)left.GetType().GetField("Scan").GetValue(left)==30 || (int)right.GetType().GetField("Scan").GetValue(right)==30,"network action reaches rendered hand");
             Check(!(bool)Get(remote,"ShowKeyLabels"),"bubble toggle propagated");
+            Call(stage, "Update", network, 1.21, true, true);
+            Check(HasText(DrawScene(remote, right), 'A'), "好友敲 A 时气泡显示 A");
+            read.Invoke(network, new object[] { "WA1|" + id + "|2|k16", 1.26 });
+            Call(stage, "Update", network, 1.26, true, true);
+            Point qTarget = (Point)app.GetType("WheekKeys.PixelKeyboardArt").GetMethod("Target").Invoke(null, new object[] { 0x10, false });
+            Check((Point)right.GetType().GetField("Target").GetValue(right) == qTarget && HasText(DrawScene(remote, right), 'Q'),
+                "好友的爪子落在 Q 上并显示 Q 气泡");
             Check(label.Visibility==Visibility.Visible && label.Text=="像素黄白","desktop label is just the friend name");
-            read.Invoke(network, new object[] { "WA1|" + id + "|2|k511,k511", 1.3 });
-            Call(stage, "Update", network, 1.3, true, true);
+            read.Invoke(network, new object[] { "WA1|" + id + "|3|k511,k511", 1.32 });
+            Call(stage, "Update", network, 1.32, true, true);
             Point firstTarget = (Point)right.GetType().GetField("Target").GetValue(right);
             Check((int)right.GetType().GetField("Scan").GetValue(right) == 0x21, "first anonymous tap presses F");
-            Call(stage, "Update", network, 1.36, true, true);
+            Call(stage, "Update", network, 1.38, true, true);
             Check((int)left.GetType().GetField("Scan").GetValue(left) == 0x24 &&
                 (Point)left.GetType().GetField("Target").GetValue(left) != firstTarget, "next anonymous tap presses J at another position");
             owner.Width = 155; owner.Height = 155 * 308.0 / 400;

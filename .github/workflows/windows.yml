@@ -82,7 +82,7 @@ jobs:
 
   release:
     if: >-
-      (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+      (github.event_name == 'push' && github.event.created && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && startsWith(inputs.release_tag, 'v'))
     needs: [build, macos-smoke]
     runs-on: ubuntu-latest
@@ -202,10 +202,10 @@ jobs:
               )
             }
             'v0.2.3' {
-              $features = @('联机页新增房间键盘。在这里按下字母、数字或空格，好友的小猪会敲对应的键，气泡也会显示键名。')
+              $features = @('加入房间并开启动作同步后，在联机页直接按 Q，好友的小猪就敲 Q，气泡也显示 Q。已移除单独的「房间键盘」按钮。')
               $fixes = @(
                 '修复好友的小猪总敲同一位置、气泡总显示「敲键」的问题。桌面上的空格、回车、方向键等会显示实际键名。'
-                '普通桌面打字和旧版好友的通用敲击会让小猪轮换着敲不同的键，气泡显示动画敲到的键帽。'
+                '切到游戏或其他应用后，普通字母和数字会让小猪轮换敲键，气泡显示动画敲到的键帽。旧版好友发来的通用敲击也按此方式显示。'
               )
             }
           }

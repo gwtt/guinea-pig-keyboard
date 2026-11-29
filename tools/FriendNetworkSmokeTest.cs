@@ -82,10 +82,12 @@ internal static class FriendNetworkSmokeTest
             Check(Take(take, peer, 2.5) == null, "expired action discarded");
             recordClick.Invoke(b, new object[] { true, 2.5 });
             desktopKey.Invoke(b, new object[] { 30, 2.5 });
+            roomKey.Invoke(b, new object[] { 0x10, 2.5 });
             tickGuest(2.5);
             tickHost(2.5, 31);
             Check(Take(take, reversePeer, 2.5) == "r" && Take(take, reversePeer, 2.65) == null &&
                 Take(take, reversePeer, 2.7) == "k511", "reverse room click then anonymous tap");
+            Check(Take(take, reversePeer, 2.76) == "k16", "好友发来的 Q 保留实际键位");
             networkType.GetProperty("ShareActivity").SetValue(a, false, null);
             desktopKey.Invoke(a, new object[] { 57, 2.6 });
             roomKey.Invoke(a, new object[] { 30, 2.6 });

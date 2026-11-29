@@ -44,8 +44,14 @@ namespace WheekKeys
         private RoomDirectory.Entry[] publicEntries = new RoomDirectory.Entry[0];
         private double nextDirectoryRefresh;
         private ToggleButton shareSwitch;
-        private Button roomKeyboard;
-        internal bool RoomKeyboardFocused { get { return IsActive && roomKeyboard.IsVisible && roomKeyboard.IsKeyboardFocused; } }
+        internal bool RoomPageReceivesKeys
+        {
+            get
+            {
+                return IsActive && IsKeyboardFocusWithin && networkPage.IsVisible && owner.Network.RoomConnected &&
+                    owner.Network.ShareActivity && !(Keyboard.FocusedElement is TextBoxBase);
+            }
+        }
         private bool refreshingShareSwitch;
         private Button copy;
         private string formMessage;
@@ -57,7 +63,7 @@ namespace WheekKeys
 
         private DockPanel BuildNetworkPage()
         {
-            DockPanel page = new DockPanel();
+            DockPanel page = new DockPanel { Focusable = true };
             StackPanel controls = new StackPanel { Margin = new Thickness(2, 0, 2, 9) };
             Button leave = ActionButton("退出房间", Paper2, delegate {
                 owner.Network.Dispose();
@@ -133,16 +139,11 @@ namespace WheekKeys
             });
             controls.Children.Add(BuildToggleRow("同步敲击和点击动画", shareSwitch));
             TextBlock privacyHint = Label(10, Muted);
-            privacyHint.Text = "同步时，空格、回车等功能键显示原键帽。桌面打字时，小猪轮换敲键。在房间键盘上敲字母、数字，好友会看到你敲的键。";
+            privacyHint.Text = "在联机页按键，好友的小猪会敲同一个键。";
             privacyHint.TextWrapping = TextWrapping.Wrap;
             privacyHint.Margin = new Thickness(1, 2, 1, 0);
             controls.Children.Add(privacyHint);
-            roomKeyboard = ActionButton("点此使用房间键盘", SageSoft, delegate { roomKeyboard.Focus(); });
-            TextBlock keyboardLabel = (TextBlock)roomKeyboard.Content;
-            roomKeyboard.GotKeyboardFocus += delegate { keyboardLabel.Text = "房间键盘 · 正在分享键位"; };
-            roomKeyboard.LostKeyboardFocus += delegate { keyboardLabel.Text = "点此使用房间键盘"; };
-            roomKeyboard.PreviewKeyDown += OnRoomKeyDown;
-            controls.Children.Add(roomKeyboard);
+            PreviewKeyDown += OnRoomKeyDown;
 
             StackPanel content = new StackPanel();
             content.Children.Add(controls);
@@ -173,17 +174,13 @@ namespace WheekKeys
 
         private void OnRoomKeyDown(object sender, KeyEventArgs e)
         {
-            if (!RoomKeyboardFocused) return;
+            if (!RoomPageReceivesKeys || e.IsRepeat) return;
             Key key = e.Key == Key.System ? e.SystemKey : e.Key == Key.ImeProcessed ? e.ImeProcessedKey :
                 e.Key == Key.DeadCharProcessed ? e.DeadCharProcessedKey : e.Key;
-            if (!e.IsRepeat)
-            {
-                uint physical = MapVirtualKey((uint)KeyInterop.VirtualKeyFromKey(key), 4);
-                int scan = (int)(physical & 0xff);
-                if ((physical & 0xff00) != 0) scan |= 0x100;
-                owner.PressRoomKey(scan);
-            }
-            if (key != Key.Tab && key != Key.Escape) e.Handled = true;
+            uint physical = MapVirtualKey((uint)KeyInterop.VirtualKeyFromKey(key), 4);
+            int scan = (int)(physical & 0xff);
+            if ((physical & 0xff00) != 0) scan |= 0x100;
+            owner.PressRoomKey(scan);
         }
 
         private Button RoomChoice(string title, string description, bool isPublic)
@@ -233,6 +230,7 @@ namespace WheekKeys
             formMessage = null;
             ((TextBlock)copy.Content).Text = "复制房间码";
             RefreshActivity();
+            networkPage.Focus();
         }
 
         private void StopRoomDiscovery()
@@ -400,7 +398,6 @@ namespace WheekKeys
             refreshingShareSwitch = true;
             shareSwitch.IsChecked = network.ShareActivity;
             shareSwitch.IsEnabled = network.ShareActivityAvailable;
-            roomKeyboard.Visibility = network.RoomConnected && network.ShareActivity ? Visibility.Visible : Visibility.Collapsed;
             refreshingShareSwitch = false;
             invitation.Visibility = network.RoomConnected ? Visibility.Visible : Visibility.Collapsed;
             if (inRoom)

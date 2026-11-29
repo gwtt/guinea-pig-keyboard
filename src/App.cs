@@ -222,7 +222,7 @@ namespace WheekKeys
                 if (IsVisible) scene.LocalKeyDown(scan);
                 if (keyCount < long.MaxValue) keyCount++;
                 settingsDirty = true;
-                if (settingsWindow == null || !settingsWindow.RoomKeyboardFocused)
+                if (settingsWindow == null || !settingsWindow.RoomPageReceivesKeys)
                     peers.RecordDesktopKey(scan, now);
             }
             if (IsVisible) scene.PressKey(scan);

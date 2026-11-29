@@ -307,18 +307,19 @@ import AppKit
                      keys: 98_765, clicks: 3,
                      peers: [], networkStatus: "私密房间 · 1/16", roomCode: invite, roomConnected: true, nickname: "")
     let nextTexts = visibleText()
-    guard let roomKeyboard = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "点此使用房间键盘" }) else {
-        fatalError("缺少房间键盘")
-    }
-    precondition(!roomKeyboard.isHiddenOrHasHiddenAncestor)
+    precondition(!controls.contains { $0.title.contains("房间键盘") })
+    let settingsWindow = NSWindow(contentViewController: settings)
+    settingsWindow.makeKeyAndOrderFront(nil)
+    settingsWindow.makeFirstResponder(settingsView)
     var roomKey: UInt16?
     settings.onRoomKey = { roomKey = $0 }
     if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                    windowNumber: 0, context: nil, characters: "a",
+                                    windowNumber: settingsWindow.windowNumber, context: nil, characters: "a",
                                     charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) {
-        roomKeyboard.keyDown(with: press)
+        settings.handleRoomKey(press)
     }
-    precondition(roomKey == 0, "房间键盘应转发 A 的物理键位")
+    precondition(roomKey == 0, "联机页直接按 A 应同步实际键位")
+    settingsWindow.orderOut(nil)
     precondition(nextTexts.contains { $0.stringValue == "私密房间 · 1/16" })
     precondition(!nextTexts.contains { $0.stringValue == "长毛黄白 · bbbb" })
     guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "同步敲击和点击动画" }) else {
