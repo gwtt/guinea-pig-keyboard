@@ -34,7 +34,8 @@ try {
     }
     if (Test-Path -LiteralPath 'assets/cursors') {
         foreach ($dir in Get-ChildItem -LiteralPath 'assets/cursors' -Directory) {
-            foreach ($asset in Get-ChildItem -LiteralPath $dir.FullName -Filter '*.png' -File) {
+            foreach ($asset in Get-ChildItem -LiteralPath $dir.FullName -File) {
+                if ($asset.Extension -notin '.png', '.ani') { continue }
                 $arguments += "/resource:assets/cursors/$($dir.Name)/$($asset.Name),cursor-$($dir.Name)-$($asset.Name)"
             }
         }

@@ -171,7 +171,17 @@ namespace WheekKeys
             Dictionary<string, string> writtenFiles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             foreach (RoleSpec spec in theme.Roles)
             {
-                string resourceName = "cursor-" + theme.Id + "-" + spec.Role + ".png";
+                string resourceStem = "cursor-" + theme.Id + "-" + spec.Role;
+                byte[] animationBytes = ReadResourceBytes(resourceStem + ".ani");
+                if (animationBytes != null)
+                {
+                    string animationPath = Path.Combine(themeDir, spec.Role + ".ani");
+                    File.WriteAllBytes(animationPath, animationBytes);
+                    writtenFiles[spec.Role] = animationPath;
+                    continue;
+                }
+
+                string resourceName = resourceStem + ".png";
                 byte[] png64 = ReadResourceBytes(resourceName);
                 if (png64 == null) throw new InvalidOperationException("缺少内置指针素材：" + resourceName);
                 byte[] png32 = ResizePng(png64, 32, 32, theme.PixelArt);
