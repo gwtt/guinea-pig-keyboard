@@ -32,39 +32,6 @@ struct CursorTheme {
     static let all: [CursorTheme] = [
         systemDefault,
         CursorTheme(
-            id: "tricolor",
-            name: "奶油三花",
-            summary: "极简办公 · 锐利低遮挡",
-            roles: [
-                RoleSpec(role: "arrow", systemCursorName: "com.apple.coregraphics.Arrow", hotspotX64: 6, hotspotY64: 4),
-                RoleSpec(role: "hand", systemCursorName: "com.apple.cursor.13", hotspotX64: 24, hotspotY64: 6),
-                RoleSpec(role: "ibeam", systemCursorName: "com.apple.coregraphics.IBeam", hotspotX64: 32, hotspotY64: 32),
-                RoleSpec(role: "busy", systemCursorName: "com.apple.coregraphics.Wait", hotspotX64: 32, hotspotY64: 32),
-            ] + resizeRoles
-        ),
-        CursorTheme(
-            id: "carrot",
-            name: "牧草胡萝卜",
-            summary: "清爽食物 · 天然尖头",
-            roles: [
-                RoleSpec(role: "arrow", systemCursorName: "com.apple.coregraphics.Arrow", hotspotX64: 6, hotspotY64: 6),
-                RoleSpec(role: "hand", systemCursorName: "com.apple.cursor.13", hotspotX64: 20, hotspotY64: 8),
-                RoleSpec(role: "ibeam", systemCursorName: "com.apple.coregraphics.IBeam", hotspotX64: 32, hotspotY64: 32),
-                RoleSpec(role: "busy", systemCursorName: "com.apple.coregraphics.Wait", hotspotX64: 32, hotspotY64: 32),
-            ] + resizeRoles
-        ),
-        CursorTheme(
-            id: "pixel",
-            name: "复古像素猪",
-            summary: "桌宠同款 · 锐利像素风",
-            roles: [
-                RoleSpec(role: "arrow", systemCursorName: "com.apple.coregraphics.Arrow", hotspotX64: 4, hotspotY64: 4),
-                RoleSpec(role: "hand", systemCursorName: "com.apple.cursor.13", hotspotX64: 22, hotspotY64: 10),
-                RoleSpec(role: "ibeam", systemCursorName: "com.apple.coregraphics.IBeam", hotspotX64: 32, hotspotY64: 32),
-                RoleSpec(role: "busy", systemCursorName: "com.apple.coregraphics.Wait", hotspotX64: 32, hotspotY64: 32),
-            ] + resizeRoles
-        ),
-        CursorTheme(
             id: "piggy-pixel",
             name: "三花猪猪",
             summary: "像素三花 · 手绘指针",

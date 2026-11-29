@@ -276,7 +276,7 @@ final class PetSettingsViewController: NSViewController {
         appearanceScroll.drawsBackground = false
         appearanceScroll.hasVerticalScroller = true
         appearanceScroll.autohidesScrollers = true
-        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 486))
+        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 456))
         appearanceScroll.documentView = appearanceDocument
         add(appearanceScroll, x: 0, top: 0, width: 280, height: 352, to: appearancePage)
 
@@ -314,7 +314,7 @@ final class PetSettingsViewController: NSViewController {
         refreshDeskSelection()
 
         let cursorCard = cardView()
-        add(cursorCard, x: 0, top: 348, width: 280, height: 134, to: appearanceDocument)
+        add(cursorCard, x: 0, top: 348, width: 280, height: 104, to: appearanceDocument)
         let cursorLabel = sectionLabel("鼠标指针")
         cursorLabel.textColor = darkBrown
         add(cursorLabel, x: 12, top: 10, width: 120, height: 18, to: cursorCard)
@@ -337,7 +337,7 @@ final class PetSettingsViewController: NSViewController {
         }
         cursorStatusLabel.font = .systemFont(ofSize: 10)
         cursorStatusLabel.textColor = mutedBrown
-        add(cursorStatusLabel, x: 12, top: 106, width: 256, height: 22, to: cursorCard)
+        add(cursorStatusLabel, x: 12, top: 74, width: 256, height: 22, to: cursorCard)
         refreshCursorSelection()
 
         let displayCard = cardView()

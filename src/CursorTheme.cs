@@ -64,21 +64,6 @@ namespace WheekKeys
         {
             SystemDefault,
             new CursorTheme(
-                "tricolor", "奶油三花", "极简办公 · 锐利低遮挡",
-                new Color[] { Color.FromArgb(255, 246, 232), Color.FromArgb(227, 168, 100), Color.FromArgb(107, 91, 83) },
-                false,
-                CreateRoles(6, 4, 24, 6)),
-            new CursorTheme(
-                "carrot", "牧草胡萝卜", "清爽食物 · 天然尖头",
-                new Color[] { Color.FromArgb(240, 138, 56), Color.FromArgb(127, 176, 105), Color.FromArgb(255, 246, 232) },
-                false,
-                CreateRoles(6, 6, 20, 8)),
-            new CursorTheme(
-                "pixel", "复古像素猪", "桌宠同款 · 锐利像素风",
-                new Color[] { Color.FromArgb(255, 246, 232), Color.FromArgb(242, 182, 160), Color.FromArgb(62, 39, 22) },
-                true,
-                CreateRoles(4, 4, 22, 10)),
-            new CursorTheme(
                 "piggy-pixel", "三花猪猪", "像素三花 · 手绘指针",
                 new Color[] { Color.FromArgb(255, 243, 218), Color.FromArgb(244, 162, 167), Color.FromArgb(85, 46, 35) },
                 true,
@@ -95,17 +80,6 @@ namespace WheekKeys
                     new RoleSpec("resize-nesw", 32, 32)
                 })
         };
-
-        private static RoleSpec[] CreateRoles(int arrowX, int arrowY, int handX, int handY)
-        {
-            return new RoleSpec[]
-            {
-                new RoleSpec("arrow", arrowX, arrowY), new RoleSpec("hand", handX, handY),
-                new RoleSpec("ibeam", 32, 32), new RoleSpec("busy", 32, 32),
-                new RoleSpec("resize-ns", 32, 32), new RoleSpec("resize-we", 32, 32),
-                new RoleSpec("resize-nwse", 32, 32), new RoleSpec("resize-nesw", 32, 32)
-            };
-        }
 
         internal readonly string Id;
         internal readonly string Name;
