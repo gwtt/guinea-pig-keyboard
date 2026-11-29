@@ -172,7 +172,9 @@ import AppKit
     precondition(NetworkKeyCodes.isFunctionKey(scan: 57) && NetworkKeyCodes.isFunctionKey(scan: 0x148))
     precondition(!NetworkKeyCodes.isFunctionKey(scan: 30) && !NetworkKeyCodes.isFunctionKey(scan: 2))
     print("Verified cross-platform activity packets, key codes, pause and expiry")
-    _ = NSApplication.shared
+    let application = NSApplication.shared
+    application.setActivationPolicy(.accessory)
+    application.finishLaunching()
     let settings = PetSettingsViewController()
     let settingsView = settings.view
     func descendants(_ view: NSView) -> [NSView] {
@@ -310,13 +312,23 @@ import AppKit
     precondition(!controls.contains { $0.title.contains("房间键盘") })
     let settingsWindow = NSWindow(contentViewController: settings)
     settingsWindow.makeKeyAndOrderFront(nil)
-    settingsWindow.makeFirstResponder(settingsView)
+    application.activate(ignoringOtherApps: true)
+    let focusDeadline = Date(timeIntervalSinceNow: 5)
+    while !settingsWindow.isKeyWindow && Date() < focusDeadline {
+        if let event = application.nextEvent(matching: .any, until: Date(timeIntervalSinceNow: 0.05),
+                                             inMode: .default, dequeue: true) {
+            application.sendEvent(event)
+        }
+    }
+    precondition(settingsWindow.isKeyWindow, "测试设置窗口未获得键盘焦点")
+    precondition(settingsWindow.makeFirstResponder(settingsView) && settings.roomPageReceivesKeys,
+                 "已连接的联机页未准备好接收按键")
     var roomKey: UInt16?
     settings.onRoomKey = { roomKey = $0 }
     if let press = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                                     windowNumber: settingsWindow.windowNumber, context: nil, characters: "a",
                                     charactersIgnoringModifiers: "a", isARepeat: false, keyCode: 0) {
-        settings.handleRoomKey(press)
+        application.sendEvent(press)
     }
     precondition(roomKey == 0, "联机页直接按 A 应同步实际键位")
     settingsWindow.orderOut(nil)
