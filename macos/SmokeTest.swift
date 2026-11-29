@@ -25,6 +25,9 @@ import AppKit
         return try! JSONSerialization.data(withJSONObject: json)
     }
     precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0"), currentVersion: "0.1.5")) != nil)
+    let fixDownload = try! PetUpdateChecker.updateURL(data: releaseData("v0.2.3"), currentVersion: "0.2.2")
+    precondition(fixDownload?.path == "/gwtt/guinea-pig-keyboard/releases/download/v0.2.3/WheekKeys-macOS.zip")
+    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.3"), currentVersion: "0.2.3")) == nil)
     precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.1.5"), currentVersion: "0.1.5")) == nil)
     precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.1.4"), currentVersion: "0.1.5")) == nil)
     precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0", asset: "WheekKeys.exe"), currentVersion: "0.1.5")) == nil)
