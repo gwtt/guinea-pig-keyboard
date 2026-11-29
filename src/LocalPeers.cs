@@ -8,7 +8,6 @@ namespace WheekKeys
     internal sealed class LocalPeers : IDisposable
     {
         internal const int AnonymousKeyScan = 511;
-        private static readonly string AnonymousKeyToken = "k" + AnonymousKeyScan.ToString(CultureInfo.InvariantCulture);
         private readonly SortedDictionary<string, Peer> peers = new SortedDictionary<string, Peer>(StringComparer.Ordinal);
         private readonly Queue<PeerAction> pendingActions = new Queue<PeerAction>();
         private readonly Queue<ReceivedInteraction> receivedInteractions = new Queue<ReceivedInteraction>();
@@ -105,9 +104,31 @@ namespace WheekKeys
 
         public void RefreshState() { nextSend = 0; }
 
-        public void RecordTyping(double now) { RecordAction('k', now); }
+        internal static bool IsFunctionKey(int scan)
+        {
+            switch (scan)
+            {
+                case 0x01: case 0x0e: case 0x0f: case 0x1c: case 0x11c: case 0x39:
+                case 0x1d: case 0x11d: case 0x2a: case 0x36: case 0x38: case 0x138:
+                case 0x3a: case 0x15b: case 0x15c: case 0x15d: case 0x57: case 0x58:
+                case 0x147: case 0x148: case 0x149: case 0x14b: case 0x14d: case 0x14f:
+                case 0x150: case 0x151: case 0x152: case 0x153:
+                    return true;
+            }
+            return scan >= 0x3b && scan <= 0x44;
+        }
 
-        public void RecordClick(bool right, double now) { RecordAction(right ? 'r' : 'l', now); }
+        public void RecordDesktopKey(int scan, double now)
+        {
+            RecordAction('k', now, IsFunctionKey(scan) ? scan : AnonymousKeyScan);
+        }
+
+        public void RecordRoomKey(int scan, double now)
+        {
+            RecordAction('k', now, scan > 0 && scan < AnonymousKeyScan ? scan : AnonymousKeyScan);
+        }
+
+        public void RecordClick(bool right, double now) { RecordAction(right ? 'r' : 'l', now, 0); }
 
         public bool TrySendInteraction(string target, string kind, double now)
         {
@@ -135,11 +156,11 @@ namespace WheekKeys
             return false;
         }
 
-        private void RecordAction(char kind, double now)
+        private void RecordAction(char kind, double now, int scan)
         {
             if (!ShareActivity || !RoomConnected) return;
             if (pendingActions.Count >= 64) pendingActions.Dequeue();
-            pendingActions.Enqueue(new PeerAction { Kind = kind, Received = now });
+            pendingActions.Enqueue(new PeerAction { Kind = kind, Scan = scan, Received = now });
         }
 
         public void EnterRoom(string code, bool hosting, bool isPublic, string expectedHost)
@@ -232,7 +253,7 @@ namespace WheekKeys
             {
                 PeerAction action = pendingActions.Dequeue();
                 if (now - action.Received > 0.8) continue;
-                actions.Add(action.Kind == 'k' ? AnonymousKeyToken : action.Kind.ToString());
+                actions.Add(action.Kind == 'k' ? "k" + action.Scan.ToString(CultureInfo.InvariantCulture) : action.Kind.ToString());
             }
             if (actions.Count == 0) return;
             actionSequence++;

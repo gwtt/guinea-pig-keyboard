@@ -207,7 +207,8 @@ namespace WheekKeys
                 if (!visible) peer.ClearActions();
                 else if (peer.TryTakeAction(now, out action))
                 {
-                    if (action.Kind == 'k') scene.PressKey(action.Scan);
+                    if (action.Kind == 'k')
+                        scene.PressKey(String.IsNullOrEmpty(PixelKeyboardArt.Label(action.Scan)) ? LocalPeers.AnonymousKeyScan : action.Scan);
                     else scene.ClickMouse(action.Kind == 'r');
                 }
                 string name = String.IsNullOrEmpty(peer.Nickname) ? peer.Skin.Name : peer.Nickname;

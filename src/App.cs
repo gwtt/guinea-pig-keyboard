@@ -20,8 +20,8 @@ using Rectangle = System.Windows.Shapes.Rectangle;
 
 [assembly: AssemblyProduct("WheekKeys")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
-[assembly: AssemblyVersion("0.2.2.0")]
-[assembly: AssemblyInformationalVersion("0.2.2")]
+[assembly: AssemblyVersion("0.2.3.0")]
+[assembly: AssemblyInformationalVersion("0.2.3")]
 
 namespace WheekKeys
 {
@@ -223,7 +223,8 @@ namespace WheekKeys
                 if (IsVisible) scene.LocalKeyDown(scan);
                 if (keyCount < long.MaxValue) keyCount++;
                 settingsDirty = true;
-                peers.RecordTyping(now);
+                if (settingsWindow == null || !settingsWindow.RoomPageReceivesKeys)
+                    peers.RecordDesktopKey(scan, now);
             }
             if (IsVisible) scene.PressKey(scan);
         }
@@ -235,6 +236,8 @@ namespace WheekKeys
             peers.RecordClick(right, clock.Elapsed.TotalSeconds);
             if (IsVisible) scene.ClickMouse(right);
         }
+
+        internal void PressRoomKey(int scan) { peers.RecordRoomKey(scan, clock.Elapsed.TotalSeconds); }
 
         private void ApplyWindowStyles(IntPtr handle)
         {

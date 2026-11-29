@@ -79,7 +79,17 @@ final class LocalPeers {
     private var actionSequence: UInt64 = 0
     private var pendingActions: [(token: String, time: TimeInterval)] = []
 
-    func recordTyping() { recordAction("k\(Self.anonymousKeyScan)") }
+    func recordDesktopKey(_ code: UInt16) {
+        let scan = NetworkKeyCodes.scan(for: code)
+        recordScan(scan.flatMap { NetworkKeyCodes.isFunctionKey(scan: $0) ? $0 : nil })
+    }
+
+    func recordRoomKey(_ code: UInt16) { recordScan(NetworkKeyCodes.scan(for: code)) }
+
+    private func recordScan(_ scan: UInt16?) {
+        let networkScan = scan.map { UInt64($0) } ?? Self.anonymousKeyScan
+        recordAction("k\(networkScan)")
+    }
 
     func recordClick(right: Bool) { recordAction(right ? "r" : "l") }
 
@@ -313,7 +323,8 @@ final class LocalPeers {
                 actions.append(.click(token == "r"))
             } else {
                 guard token.first == "k", let scan = count(token.dropFirst()), (1...anonymousKeyScan).contains(scan) else { return nil }
-                actions.append(scan == anonymousKeyScan ? .anonymousKey : .key(NetworkKeyCodes.keyCode(for: UInt16(scan)) ?? UInt16.max))
+                if let code = NetworkKeyCodes.keyCode(for: UInt16(scan)) { actions.append(.key(code)) }
+                else { actions.append(.anonymousKey) }
             }
         }
         return actions

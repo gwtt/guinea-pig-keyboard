@@ -244,6 +244,7 @@ internal static class PixelSkinSmokeTest
         var network = owner.GetType().GetProperty("Network", flags).GetValue(owner, null);
         var roomPublic = network.GetType().GetProperty("RoomPublic");
         var roomCode = network.GetType().GetProperty("RoomCode");
+        var roomPage = (DockPanel)Field(settings, "networkPage");
         var buttons = LogicalElements((DockPanel)Field(settings, "networkPage")).OfType<Button>().ToArray();
         Action<string> click = name => buttons.Single(button =>
             System.Windows.Automation.AutomationProperties.GetName(button) == name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -252,12 +253,30 @@ internal static class PixelSkinSmokeTest
             Environment.SetEnvironmentVariable(brokerKey, "invalid");
             tabs.Single(tab => Equals(tab.Content, "联机")).IsChecked = true;
             Check(Field(settings, "roomDirectory") != null, "opening lobby starts discovery");
+            Check(!buttons.Any(button => ButtonText(button).Contains("房间键盘")), "联机页没有独立的键盘按钮");
             foreach (bool isPublic in new[] { false, true })
             {
                 click(isPublic ? "创建公开房间" : "创建私密房间");
                 Check(roomCode.GetValue(network, null) != null && (bool)roomPublic.GetValue(network, null) == isPublic,
                     "room created with the chosen visibility");
                 Check(Field(settings, "roomDirectory") == null, "in-room view closes browsing connection");
+                var transport = Field(network, "room");
+                transport.GetType().GetField("connected", flags).SetValue(transport, true);
+                settings.GetType().GetMethod("RefreshActivity", flags).Invoke(settings, null);
+                settings.Opacity = 0;
+                settings.Show();
+                settings.Activate();
+                settings.UpdateLayout();
+                roomPage.Focus();
+                var press = new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,
+                    PresentationSource.FromVisual(settings), Environment.TickCount, System.Windows.Input.Key.A);
+                press.RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent;
+                roomPage.RaiseEvent(press);
+                var actions = ((IEnumerable)Field(network, "pendingActions")).Cast<object>().ToArray();
+                if (isPublic) Check(actions.Length == 0, "同步关闭时不发送联机页按键");
+                else Check(actions.Length == 1 && (int)actions[0].GetType().GetField("Scan").GetValue(actions[0]) == 30,
+                    "联机页直接按 A 只同步一次实际键位");
+                settings.Hide();
                 click("退出房间");
             }
             const string code = "ABCDEFGHIJKLMNOP47UL";

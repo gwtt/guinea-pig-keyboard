@@ -151,6 +151,8 @@ final class PetView: NSView {
         return result
     }
     private static let keys = makeKeys()
+    private static let anonymousTapKeys: [UInt16] = [3, 38, 14, 31, 7, 46]
+    private var nextAnonymousTap = 0
     private static let keyLookup = Dictionary(uniqueKeysWithValues: keys.map { ($0.code, $0) })
     private static let aliases: [UInt16: (UInt16, String)] = [76: (36, "Enter")]
     private static let extraLabels: [UInt16: String] = [
@@ -307,7 +309,16 @@ final class PetView: NSView {
         rearRight.rest = CGPoint(x: 233, y: 210)
         needsDisplay = true
     }
-    func pressAnonymousKey(showBubble: Bool = false) { pressKey(UInt16.max, bubbleLabel: showBubble ? "敲键" : nil) }
+    func pressAnonymousKey(showBubble: Bool = false) {
+        let code = Self.anonymousTapKeys[nextAnonymousTap]
+        nextAnonymousTap = (nextAnonymousTap + 1) % Self.anonymousTapKeys.count
+        pressKey(code, bubbleLabel: showBubble ? nil : "")
+    }
+
+    func pressFriendKey(_ code: UInt16) {
+        if keyInfo(code).label.isEmpty { pressAnonymousKey(showBubble: true) }
+        else { pressKey(code) }
+    }
 
     func pressKey(_ keyCode: UInt16, bubbleLabel: String? = nil) {
         let key = keyInfo(keyCode)

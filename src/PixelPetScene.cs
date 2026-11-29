@@ -41,6 +41,8 @@ namespace WheekKeys
         private readonly DispatcherTimer animation;
         private readonly DispatcherTimer gaze;
         private readonly bool followCursor;
+        private static readonly int[] AnonymousTapKeys = { 0x21, 0x24, 0x12, 0x18, 0x2d, 0x32 };
+        private int nextAnonymousTap;
         // These names refer to the viewer's side. The guinea pig faces the viewer.
         private Stroke left;
         private Stroke right;
@@ -366,6 +368,11 @@ namespace WheekKeys
 
         public void PressKey(int scan)
         {
+            if (scan == LocalPeers.AnonymousKeyScan)
+            {
+                scan = AnonymousTapKeys[nextAnonymousTap];
+                nextAnonymousTap = (nextAnonymousTap + 1) % AnonymousTapKeys.Length;
+            }
             RecordActivity();
             bool onRight = PixelKeyboardArt.IsRight(scan);
             Stroke hand = onRight ? left : right;
@@ -847,7 +854,7 @@ namespace WheekKeys
         private static void DrawBubble(DrawingContext dc, DeskSkin desk, Stroke stroke, double now, bool onRight, double viewScale)
         {
             if (!stroke.Active) return;
-            string label = stroke.Scan == LocalPeers.AnonymousKeyScan ? "敲键" : PixelKeyboardArt.Label(stroke.Scan);
+            string label = PixelKeyboardArt.Label(stroke.Scan);
             if (String.IsNullOrEmpty(label)) return;
             double age = now - stroke.Started;
             if (age < 22 || age >= BubbleTime) return;

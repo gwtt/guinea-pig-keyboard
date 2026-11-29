@@ -352,6 +352,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 if !self.peers.roomPublic { self.defaults.set(value, forKey: "shareActivity") }
                 self.refreshSettings()
             }
+            created.onRoomKey = { [weak self] code in self?.peers.recordRoomKey(code) }
             created.onSaveNickname = { [weak self] value in
                 guard let self = self, let normalized = LocalPeers.normalizedNickname(value) else { return false }
                 self.nickname = normalized
@@ -540,7 +541,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                peers.recordTyping()
+                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
             } else { pet.pressKey(code) }
         case .flagsChanged:
             pet.noteInput(ProcessInfo.processInfo.systemUptime)
@@ -550,7 +551,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                peers.recordTyping()
+                if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
             } else if [54, 55, 56, 58, 59, 60, 61, 62, 63].contains(code) {
                 if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(code)) {
                     if heldModifiers.insert(code).inserted {
@@ -558,7 +559,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                         incrementKeyCount()
                         pet.localKeyDown(code)
                         pet.pressKey(code)
-                        peers.recordTyping()
+                        if settingsController?.roomPageReceivesKeys != true { peers.recordDesktopKey(code) }
                     }
                 } else { heldModifiers.remove(code) }
             }

@@ -20,13 +20,19 @@ internal static class FriendDesktopSmokeTest
     private static void Pump(Window owner) { owner.UpdateLayout(); DispatcherFrame frame = new DispatcherFrame(); Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.Background, new Action(delegate { frame.Continue = false; })); Dispatcher.PushFrame(frame); }
     private static object First(IDictionary items) { foreach (DictionaryEntry item in items) return item.Value; return null; }
 
-    private static bool HasText(Drawing drawing)
+    private static bool HasText(Drawing drawing, char? expected = null)
     {
-        if (drawing is GlyphRunDrawing) return true;
+        var glyphs = drawing as GlyphRunDrawing;
+        if (glyphs != null)
+        {
+            var run = glyphs.GlyphRun;
+            return !expected.HasValue || (run.GlyphIndices.Count == 1 &&
+                run.GlyphIndices[0] == run.GlyphTypeface.CharacterToGlyphMap[expected.Value]);
+        }
         var group = drawing as DrawingGroup;
         if (group == null) return false;
         foreach (Drawing child in group.Children)
-            if (HasText(child)) return true;
+            if (HasText(child, expected)) return true;
         return false;
     }
 
@@ -134,18 +140,28 @@ internal static class FriendDesktopSmokeTest
             object left=Field(remote,"left"),right=Field(remote,"right");
             Check((int)left.GetType().GetField("Scan").GetValue(left)==30 || (int)right.GetType().GetField("Scan").GetValue(right)==30,"network action reaches rendered hand");
             Check(!(bool)Get(remote,"ShowKeyLabels"),"bubble toggle propagated");
+            Call(stage, "Update", network, 1.21, true, true);
+            Check(HasText(DrawScene(remote, right), 'A'), "好友敲 A 时气泡显示 A");
+            read.Invoke(network, new object[] { "WA1|" + id + "|2|k16", 1.26 });
+            Call(stage, "Update", network, 1.26, true, true);
+            Point qTarget = (Point)app.GetType("WheekKeys.PixelKeyboardArt").GetMethod("Target").Invoke(null, new object[] { 0x10, false });
+            Check((Point)right.GetType().GetField("Target").GetValue(right) == qTarget && HasText(DrawScene(remote, right), 'Q'),
+                "好友的爪子落在 Q 上并显示 Q 气泡");
             Check(label.Visibility==Visibility.Visible && label.Text=="像素黄白","desktop label is just the friend name");
-            read.Invoke(network, new object[] { "WA1|" + id + "|2|k511", 1.3 });
-            Call(stage, "Update", network, 1.3, true, true);
-            object anonymousStroke = (int)left.GetType().GetField("Scan").GetValue(left) == 511 ? left : right;
-            Check((int)anonymousStroke.GetType().GetField("Scan").GetValue(anonymousStroke) == 511, "anonymous key reaches rendered hand");
+            read.Invoke(network, new object[] { "WA1|" + id + "|3|k511,k511", 1.32 });
+            Call(stage, "Update", network, 1.32, true, true);
+            Point firstTarget = (Point)right.GetType().GetField("Target").GetValue(right);
+            Check((int)right.GetType().GetField("Scan").GetValue(right) == 0x21, "first anonymous tap presses F");
+            Call(stage, "Update", network, 1.38, true, true);
+            Check((int)left.GetType().GetField("Scan").GetValue(left) == 0x24 &&
+                (Point)left.GetType().GetField("Target").GetValue(left) != firstTarget, "next anonymous tap presses J at another position");
             owner.Width = 155; owner.Height = 155 * 308.0 / 400;
             Pump(owner); Call(stage, "Update", network, 1.3, true, true); Pump(owner);
-            var bubbleDrawing = DrawScene(remote, anonymousStroke);
-            Check(HasText(bubbleDrawing), "anonymous friend key renders bubble text");
+            var bubbleDrawing = DrawScene(remote, left);
+            Check(HasText(bubbleDrawing, 'J'), "旧版好友的气泡显示爪子敲到的 J");
             CheckBubbleEdges(bubbleDrawing, 155, Get(remote, "Desk"));
             Call(stage, "Update", network, 1.3, true, false);
-            Check(!HasText(DrawScene(remote, anonymousStroke)), "disabled bubbles suppress anonymous text");
+            Check(!HasText(DrawScene(remote, left)), "disabled bubbles suppress anonymous text");
             read.Invoke(network,new object[]{"WS1|"+id+"|pixel-tricolor|0",1.3});
             Call(stage,"Update",network,1.3,true,false);
             Check(label.Text=="像素黄白 · 已暂停动作","paused sharing status remains visible");
