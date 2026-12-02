@@ -68,7 +68,7 @@ internal static class PixelSkinSmokeTest
                 Check(lines[0] == "111" && lines[1] == "222" && lines[2] == "310" && lines[3] == "False" && lines[4] == "True" && lines[6] == "False" && lines[7] == "12345" && lines[8] == "6789" && lines[9] == "测试豚鼠", "preserved profile " + entry.Key);
             }
             IDictionary desks = (IDictionary)Field(settings, "deskSkinButtons");
-            Check(desks.Count == 3, "three pixel desk skins");
+            Check(desks.Count == 4, "four pixel desk skins");
             object network = windowType.GetProperty("Network", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner, null);
             network.GetType().GetMethod("ReadPeer", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(network,
                 new object[] { "WK1|11111111111111111111111111111111|gold-white|1|2", 1.0 });
@@ -81,7 +81,7 @@ internal static class PixelSkinSmokeTest
             object friendScene = Field(friend, "scene");
             PropertyInfo friendDesk = friendScene.GetType().GetProperty("Desk");
             object originalFriendDesk = friendDesk.GetValue(friendScene, null);
-            foreach (string id in new[] { "meadow", "peach", "mocha" })
+            foreach (string id in new[] { "meadow", "peach", "mocha", "californian" })
             {
                 Check(desks.Contains(id), "desk button " + id);
                 ((Button)desks[id]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -92,6 +92,15 @@ internal static class PixelSkinSmokeTest
                 updateFriends.Invoke(friendDesktop, new object[] { network, 1.03, false, true, false });
                 Check(ReferenceEquals(friendDesk.GetValue(friendScene, null), originalFriendDesk), "network refresh preserves the friend's desk");
             }
+            IDictionary cursorButtons = (IDictionary)Field(settings, "cursorThemeButtons");
+            Check(cursorButtons.Contains("californian"), "white Californian cursor button");
+            string[] themeSettings = File.ReadAllLines(profile);
+            Check(themeSettings[14] == "system", "changing desk skin preserves the system cursor selection");
+            themeSettings[14] = "californian";
+            File.WriteAllLines(profile, themeSettings);
+            restore.Invoke(owner, null);
+            object cursor = windowType.GetProperty("ActiveCursorTheme", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner, null);
+            Check((string)Field(cursor, "Id") == "californian", "restore white Californian cursor selection");
             MethodInfo fromId = skinType.GetMethod("FromId", BindingFlags.Static | BindingFlags.Public);
             object oldAlias = fromId.Invoke(null, new object[] { "longhair-buff" });
             Check((string)skinType.GetField("Id").GetValue(oldAlias) == "pixel-longhair-buff", "old alias");

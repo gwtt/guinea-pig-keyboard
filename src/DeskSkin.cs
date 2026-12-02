@@ -24,7 +24,13 @@ namespace WheekKeys
                 "pixel-keyboard-mocha.png", "pixel-mouse-mocha.png",
                 Rgb(79, 63, 57), Rgb(102, 83, 75), Rgb(224, 166, 75), Rgb(33, 23, 20),
                 Rgb(74, 59, 53), Rgb(224, 166, 75), Rgb(245, 228, 198),
-                Rgb(224, 166, 75))
+                Rgb(224, 166, 75)),
+            new DeskSkin(
+                "californian", "白加州",
+                "pixel-keyboard-californian.png", "pixel-mouse-californian.png",
+                Rgb(209, 195, 181), Rgb(255, 250, 241), Rgb(103, 78, 66), Rgb(61, 47, 42),
+                Rgb(255, 250, 241), Rgb(215, 167, 151), Rgb(61, 47, 42),
+                Rgb(215, 167, 151))
         };
 
         public static DeskSkin Default { get { return All[0]; } }

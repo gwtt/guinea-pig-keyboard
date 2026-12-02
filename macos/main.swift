@@ -99,8 +99,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         checkForUpdate()
         WheekPackLoader.loadInstalled(directory: packDirectory)
         opacity = min(1, max(0, defaults.object(forKey: "opacity") as? Double ?? 1))
-        deskSkin = defaults.string(forKey: "deskSkin") ?? "meadow"
-        if !["meadow", "peach", "mocha"].contains(deskSkin) { deskSkin = "meadow" }
+        let savedDesk = defaults.string(forKey: "deskSkin")
+        deskSkin = PetView.deskSkins.first { $0.id == savedDesk }?.id ?? "meadow"
         cursorThemeID = CursorTheme.named(defaults.string(forKey: "cursorTheme")).id
         if cursorThemeID != "system" {
             _ = CursorThemeApplier.apply(CursorTheme.named(cursorThemeID))

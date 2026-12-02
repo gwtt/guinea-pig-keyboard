@@ -22,6 +22,7 @@ cp assets/pixel/mac-mouse.png "$app/Contents/Resources/mouse.png"
 cp assets/pixel/keyboard.png "$app/Contents/Resources/reference-keyboard.png"
 cp assets/pixel/mouse.png "$app/Contents/Resources/reference-mouse.png"
 cp assets/pixel/{keyboard,mouse}-{peach,mocha}.png "$app/Contents/Resources/"
+cp assets/pixel/mac-{keyboard,mouse}-californian.png "$app/Contents/Resources/"
 for file in assets/drawn/*.png; do cp "$file" "$app/Contents/Resources/drawn-$(basename "$file")"; done
 if [ -d assets/cursors ]; then
   for dir in assets/cursors/*/; do

@@ -60,25 +60,29 @@ namespace WheekKeys
             new Color[] { Color.FromArgb(245, 245, 245), Color.FromArgb(80, 80, 80), Color.FromArgb(190, 190, 190) },
             false, new RoleSpec[0]);
 
+        private static readonly RoleSpec[] PixelRoles = {
+            new RoleSpec("arrow", 4, 4), new RoleSpec("help", 4, 4),
+            new RoleSpec("working", 4, 4), new RoleSpec("busy", 50, 28),
+            new RoleSpec("ibeam", 20, 32), new RoleSpec("precision", 32, 32),
+            new RoleSpec("pen", 6, 56), new RoleSpec("unavailable", 48, 16),
+            new RoleSpec("hand", 2, 14), new RoleSpec("alternate", 32, 2),
+            new RoleSpec("location", 32, 60), new RoleSpec("person", 30, 14),
+            new RoleSpec("move", 32, 32), new RoleSpec("resize-we", 32, 32),
+            new RoleSpec("resize-ns", 32, 32), new RoleSpec("resize-nwse", 32, 32),
+            new RoleSpec("resize-nesw", 32, 32)
+        };
+
         internal static readonly CursorTheme[] All = new CursorTheme[]
         {
             SystemDefault,
             new CursorTheme(
                 "piggy-pixel", "三花猪猪", "像素三花 · 手绘指针",
                 new Color[] { Color.FromArgb(255, 243, 218), Color.FromArgb(244, 162, 167), Color.FromArgb(85, 46, 35) },
-                true,
-                new RoleSpec[]
-                {
-                    new RoleSpec("arrow", 4, 4), new RoleSpec("help", 4, 4),
-                    new RoleSpec("working", 4, 4), new RoleSpec("busy", 50, 28),
-                    new RoleSpec("ibeam", 20, 32), new RoleSpec("precision", 32, 32),
-                    new RoleSpec("pen", 6, 56), new RoleSpec("unavailable", 48, 16),
-                    new RoleSpec("hand", 2, 14), new RoleSpec("alternate", 32, 2),
-                    new RoleSpec("location", 32, 60), new RoleSpec("person", 30, 14),
-                    new RoleSpec("move", 32, 32), new RoleSpec("resize-we", 32, 32),
-                    new RoleSpec("resize-ns", 32, 32), new RoleSpec("resize-nwse", 32, 32),
-                    new RoleSpec("resize-nesw", 32, 32)
-                })
+                true, PixelRoles),
+            new CursorTheme(
+                "californian", "白加州", "奶白毛色 · 深棕耳鼻",
+                new Color[] { Color.FromArgb(255, 250, 241), Color.FromArgb(215, 167, 151), Color.FromArgb(103, 78, 66) },
+                true, PixelRoles)
         };
 
         internal readonly string Id;

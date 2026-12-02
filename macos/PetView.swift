@@ -1,6 +1,10 @@
 import AppKit
 
 final class PetView: NSView {
+    static let deskSkins: [(id: String, name: String)] = [
+        ("meadow", "牧草奶酪"), ("peach", "蜜桃奶盖"), ("mocha", "可可黑金"), ("californian", "白加州"),
+    ]
+    private static let californianAccent = NSColor(calibratedRed: 215/255, green: 167/255, blue: 151/255, alpha: 1)
     private static let settleTime: TimeInterval = 0.285
     private static let bubbleTime: TimeInterval = 0.395
     private static let bubbleFontSize: CGFloat = 16
@@ -531,6 +535,7 @@ final class PetView: NSView {
     private func themedImage(_ kind: String, _ theme: String) -> CGImage? {
         let cacheKey = "mac-\(kind)-\(theme)"
         if let cached = images[cacheKey] { return cached }
+        if let native = image(cacheKey + ".png") { return native }
         guard let original = image(kind + ".png"), let reference = image("reference-" + kind + ".png"),
               let target = image(kind + "-" + theme + ".png"),
               reference.width == target.width, reference.height == target.height,
@@ -709,7 +714,9 @@ final class PetView: NSView {
                           width: width, height: 7.3)
         ctx.saveGState()
         ctx.setAlpha(amount)
-        ctx.setFillColor(NSColor(calibratedRed: 1, green: 185/255, blue: 74/255, alpha: 0.31).cgColor)
+        let fill = deskSkinID == "californian" ? Self.californianAccent.withAlphaComponent(0.65)
+            : NSColor(calibratedRed: 1, green: 185/255, blue: 74/255, alpha: 0.31)
+        ctx.setFillColor(fill.cgColor)
         ctx.setStrokeColor(NSColor(calibratedRed: 125/255, green: 75/255, blue: 32/255, alpha: 0.47).cgColor)
         ctx.setLineWidth(0.9)
         ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
@@ -782,7 +789,11 @@ final class PetView: NSView {
         ctx.rotate(by: (onRight ? 7 : -7) * .pi / 180)
         ctx.setStrokeColor(NSColor(calibratedRed: 78/255, green: 53/255, blue: 30/255, alpha: 1).cgColor)
         ctx.setLineWidth(max(1.55, min(2.5, 1 / (scale * zoom))))
-        for (offset, color) in [(CGFloat(-11), NSColor(calibratedRed: 229/255, green: 188/255, blue: 97/255, alpha: 1)), (CGFloat(-14), NSColor(calibratedRed: 1, green: 243/255, blue: 216/255, alpha: 1))] {
+        let californian = deskSkinID == "californian"
+        let accent = californian ? Self.californianAccent : NSColor(calibratedRed: 229/255, green: 188/255, blue: 97/255, alpha: 1)
+        let paper = californian ? NSColor(calibratedRed: 1, green: 250/255, blue: 241/255, alpha: 1)
+            : NSColor(calibratedRed: 1, green: 243/255, blue: 216/255, alpha: 1)
+        for (offset, color) in [(CGFloat(-11), accent), (CGFloat(-14), paper)] {
             ctx.setFillColor(color.cgColor)
             ctx.addPath(CGPath(roundedRect: CGRect(x: -width/2, y: offset, width: width, height: 24), cornerWidth: 5, cornerHeight: 5, transform: nil))
             ctx.drawPath(using: .fillStroke)

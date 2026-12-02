@@ -431,7 +431,7 @@ namespace WheekKeys
 
         private Border BuildDeskSkinsCard()
         {
-            UniformGrid grid = new UniformGrid { Columns = 3, Rows = 1, Margin = new Thickness(-2, 0, -2, -2) };
+            UniformGrid grid = new UniformGrid { Columns = 2, Rows = 0, Margin = new Thickness(-2, 0, -2, -2) };
             foreach (DeskSkin desk in DeskSkin.All)
             {
                 DeskSkin current = desk;

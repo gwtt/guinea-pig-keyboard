@@ -237,6 +237,17 @@ import AppKit
     let deskControl = controls.first { $0.title == "蜜桃奶盖" }!
     deskControl.sendAction(deskControl.action, to: deskControl.target)
     precondition(abs(opacityChanged - 0.7) < 0.001 && desk == "peach")
+    var cursor = ""
+    settings.onCursorThemeChange = { cursor = $0; return "" }
+    for control in controls where control.title == "白加州" {
+        control.sendAction(control.action, to: control.target)
+    }
+    precondition(desk == "californian" && cursor == "californian")
+    let theme = CursorTheme.named(cursor)
+    precondition(theme.id == cursor && CursorTheme.previewImage(for: cursor) != nil)
+    for role in Set(theme.roles.map { $0.role }) {
+        precondition(Bundle.main.url(forResource: "cursor-\(cursor)-\(role)", withExtension: "png") != nil)
+    }
     settings.refresh(skinID: "pixel-tricolor", scale: initialPetScale(nil), showLabels: true, clickThrough: false,
                      keys: 0, clicks: 0, peers: [], networkStatus: "", roomCode: nil, roomConnected: false, nickname: "")
     precondition(scale.stringValue == "60%")
@@ -397,8 +408,11 @@ import AppKit
         print("Rendered \(skin.id)")
     }
     view.selectSkin("pixel-californian")
+    for kind in ["keyboard", "mouse"] {
+        precondition(Bundle.main.url(forResource: "mac-\(kind)-californian", withExtension: "png") != nil)
+    }
     var deskFrames = Set<Data>()
-    for desk in ["peach", "mocha", "meadow"] {
+    for desk in ["peach", "mocha", "californian", "meadow"] {
         view.deskSkinID = desk
         let frame = snapshot()
         precondition(deskFrames.insert(frame).inserted, "键鼠主题没有改变画面：" + desk)

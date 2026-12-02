@@ -276,7 +276,10 @@ final class PetSettingsViewController: NSViewController {
         appearanceScroll.drawsBackground = false
         appearanceScroll.hasVerticalScroller = true
         appearanceScroll.autohidesScrollers = true
-        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 456))
+        let deskCardHeight = 48 + CGFloat((PetView.deskSkins.count + 1) / 2) * 36
+        let cursorTop = 256 + deskCardHeight + 8
+        let cursorCardHeight = 70 + CGFloat((CursorTheme.all.count + 1) / 2) * 34
+        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: cursorTop + cursorCardHeight + 4))
         appearanceScroll.documentView = appearanceDocument
         add(appearanceScroll, x: 0, top: 0, width: 280, height: 352, to: appearancePage)
 
@@ -297,24 +300,24 @@ final class PetSettingsViewController: NSViewController {
         rebuildSkinButtons()
 
         let deskCard = cardView()
-        add(deskCard, x: 0, top: 256, width: 280, height: 84, to: appearanceDocument)
+        add(deskCard, x: 0, top: 256, width: 280, height: deskCardHeight, to: appearanceDocument)
         let deskLabel = sectionLabel("键鼠皮肤")
         deskLabel.textColor = darkBrown
         add(deskLabel, x: 12, top: 10, width: 120, height: 18, to: deskCard)
-        for (index, item) in [("meadow", "牧草奶酪"), ("peach", "蜜桃奶盖"), ("mocha", "可可黑金")].enumerated() {
-            let button = NSButton(title: item.1, target: self, action: #selector(selectDesk(_:)))
-            button.identifier = NSUserInterfaceItemIdentifier(item.0)
+        for (index, item) in PetView.deskSkins.enumerated() {
+            let button = NSButton(title: item.name, target: self, action: #selector(selectDesk(_:)))
+            button.identifier = NSUserInterfaceItemIdentifier(item.id)
             button.font = .systemFont(ofSize: 11)
             button.isBordered = false
             button.wantsLayer = true
             button.layer?.cornerRadius = 8
-            add(button, x: 12 + CGFloat(index) * 87, top: 38, width: 82, height: 32, to: deskCard)
-            deskButtons[item.0] = button
+            add(button, x: 12 + CGFloat(index % 2) * 130, top: 38 + CGFloat(index / 2) * 36, width: 126, height: 32, to: deskCard)
+            deskButtons[item.id] = button
         }
         refreshDeskSelection()
 
         let cursorCard = cardView()
-        add(cursorCard, x: 0, top: 348, width: 280, height: 104, to: appearanceDocument)
+        add(cursorCard, x: 0, top: cursorTop, width: 280, height: cursorCardHeight, to: appearanceDocument)
         let cursorLabel = sectionLabel("鼠标指针")
         cursorLabel.textColor = darkBrown
         add(cursorLabel, x: 12, top: 10, width: 120, height: 18, to: cursorCard)
@@ -337,7 +340,7 @@ final class PetSettingsViewController: NSViewController {
         }
         cursorStatusLabel.font = .systemFont(ofSize: 10)
         cursorStatusLabel.textColor = mutedBrown
-        add(cursorStatusLabel, x: 12, top: 74, width: 256, height: 22, to: cursorCard)
+        add(cursorStatusLabel, x: 12, top: cursorCardHeight - 30, width: 256, height: 22, to: cursorCard)
         refreshCursorSelection()
 
         let displayCard = cardView()
