@@ -43,7 +43,10 @@ final class FriendDesktop {
             let current = window.frame
             // 移离上次自动排布的位置后，保留窗口当前位置。
             let followsAutomaticLayout = automaticOrigin == current.origin
-            let target = NSRect(origin: followsAutomaticLayout ? frame.origin : current.origin, size: frame.size)
+            var target = NSRect(origin: followsAutomaticLayout ? frame.origin : current.origin, size: frame.size)
+            if !followsAutomaticLayout, current.width != target.width, let area = window.screen?.visibleFrame {
+                target.origin.x = max(area.minX, min(target.minX, area.maxX - target.width))
+            }
             if current != target { window.setFrame(target, display: true) }
             automaticOrigin = followsAutomaticLayout ? window.frame.origin : nil
         }
@@ -57,25 +60,34 @@ final class FriendDesktop {
             friends.removeValue(forKey: id)?.window.close()
         }
         let visible = (owner.screen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
-        let frames = Self.frames(around: owner.frame, within: visible, count: ids.count)
-        for (id, frame) in zip(ids, frames) {
+        let ownerSceneWidth = (owner.contentView as? PetView)?.sceneWidth ?? 400
+        let petSize = NSSize(width: owner.frame.width * (400 / ownerSceneWidth), height: owner.frame.height)
+        var slotWidth: CGFloat = 0
+        for id in ids {
             guard let peer = members[id] else { continue }
-            let friend = friends[id] ?? Friend(frame: frame)
+            let friend = friends[id] ?? Friend(frame: owner.frame)
             friends[id] = friend
+            friend.pet.signText = peer.signText
+            slotWidth = max(slotWidth, friend.pet.windowSize(forPetSize: petSize).width)
+        }
+        let frames = Self.frames(around: owner.frame, within: visible, count: ids.count, slotWidth: slotWidth)
+        for (id, frame) in zip(ids, frames) {
+            guard let peer = members[id], let friend = friends[id] else { continue }
             if friend.skinID != peer.skin {
                 friend.pet.selectSkin(peer.skin)
                 friend.skinID = peer.skin
             }
             if friend.pet.showKeyLabels != showLabels { friend.pet.showKeyLabels = showLabels }
+            friend.pet.accessories = peer.accessories
             var label = peer.nickname.isEmpty ? PetSkin.named(peer.skin).name : peer.nickname
             if !peer.supportsActivity { label += " · 仅外观" }
             else if !peer.sharingActivity { label += " · 已暂停动作" }
             if friend.name.stringValue != label { friend.name.stringValue = label }
             friend.window.ignoresMouseEvents = clickThrough || owner.alphaValue == 0
             friend.window.alphaValue = owner.alphaValue
-            friend.layout(at: frame)
-            let labelWidth = min(max(0, frame.width - 12), friend.name.intrinsicContentSize.width + 14)
-            friend.name.frame = NSRect(x: (frame.width - labelWidth) / 2, y: 6, width: labelWidth, height: 18)
+            friend.layout(at: NSRect(origin: frame.origin, size: friend.pet.windowSize(forPetSize: petSize)))
+            let labelWidth = min(max(0, petSize.width - 12), friend.name.intrinsicContentSize.width + 14)
+            friend.name.frame = NSRect(x: (petSize.width - labelWidth) / 2, y: 6, width: labelWidth, height: 18)
             let action = takeAction(id)
             guard owner.isVisible else {
                 if friend.window.isVisible { friend.window.orderOut(nil) }
@@ -92,24 +104,25 @@ final class FriendDesktop {
         }
     }
 
-    static func frames(around owner: NSRect, within visible: NSRect?, count: Int) -> [NSRect] {
+    static func frames(around owner: NSRect, within visible: NSRect?, count: Int, slotWidth: CGFloat? = nil) -> [NSRect] {
         guard count > 0 else { return [] }
-        let stepX = owner.width + 8, stepY = owner.height + 8
+        let width = slotWidth ?? owner.width
+        let stepX = width + 8, stepY = owner.height + 8
         guard let visible = visible else {
-            return (1...count).map { owner.offsetBy(dx: -CGFloat($0) * stepX, dy: 0) }
+            return (1...count).map { NSRect(x: owner.minX - CGFloat($0) * stepX, y: owner.minY, width: width, height: owner.height) }
         }
-        let maxX = max(visible.minX, visible.maxX - owner.width)
+        let maxX = max(visible.minX, visible.maxX - width)
         let maxY = max(visible.minY, visible.maxY - owner.height)
         let x = min(max(visible.minX, owner.minX), maxX)
         let y = min(max(visible.minY, owner.minY), maxY)
         let columns = [x] + Array(stride(from: x - stepX, through: visible.minX, by: -stepX))
-                          + Array(stride(from: x + stepX, through: maxX, by: stepX))
+                          + Array(stride(from: max(x + stepX, owner.maxX + 8), through: maxX, by: stepX))
         let rows = [y] + Array(stride(from: y + stepY, through: maxY, by: stepY))
                        + Array(stride(from: y - stepY, through: visible.minY, by: -stepY))
         var frames: [NSRect] = []
         for row in rows {
             for column in columns {
-                let frame = NSRect(x: column, y: row, width: owner.width, height: owner.height)
+                let frame = NSRect(x: column, y: row, width: width, height: owner.height)
                 guard !frame.intersects(owner) else { continue }
                 frames.append(frame)
                 if frames.count == count { return frames }
@@ -119,7 +132,7 @@ final class FriendDesktop {
             let left = x - visible.minX, right = maxX - x
             frames.append(NSRect(x: left >= right ? visible.minX : maxX,
                                  y: y - visible.minY >= maxY - y ? visible.minY : maxY,
-                                 width: owner.width, height: owner.height))
+                                 width: width, height: owner.height))
         }
         let slots = frames.count
         while frames.count < count {

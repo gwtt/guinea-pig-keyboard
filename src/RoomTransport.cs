@@ -340,7 +340,8 @@ namespace WheekKeys
         private static bool ValidPlaintext(string value)
         {
             if (String.IsNullOrEmpty(value) ||
-                value.Length > (value.StartsWith("WM2|", StringComparison.Ordinal) ? 560 : value.StartsWith("WD2|", StringComparison.Ordinal) ? 150 : 128)) return false;
+                value.Length > (value.StartsWith("WM2|", StringComparison.Ordinal) ? 560 : value.StartsWith("WD2|", StringComparison.Ordinal) ? 150 :
+                    value.StartsWith("WB1|", StringComparison.Ordinal) ? PetText.SignPacketLimit : 128)) return false;
             foreach (char c in value) if (c > 127) return false;
             return true;
         }

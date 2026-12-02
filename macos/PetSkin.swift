@@ -34,6 +34,18 @@ struct EditableRGBABitmap {
     }
 }
 
+struct PetAccessories: OptionSet {
+    let rawValue: Int
+    static let sunglasses = PetAccessories(rawValue: 1)
+    static let headphones = PetAccessories(rawValue: 2)
+
+    init(rawValue: Int) { self.rawValue = rawValue }
+    init?(code: String?) {
+        guard let code, code.utf8.count == 1, let value = Int(code), (0...3).contains(value) else { return nil }
+        self.init(rawValue: value)
+    }
+}
+
 struct PetSkin {
     let id: String
     let name: String

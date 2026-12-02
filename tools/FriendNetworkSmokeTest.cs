@@ -26,12 +26,19 @@ internal static class FriendNetworkSmokeTest
             foreach (object candidate in skins) if ((string)skinType.GetField("Id").GetValue(candidate) == "pixel-longhair-chocolate") skin = candidate;
             Check(skin != null, "test skin exists"); string skinId = "pixel-longhair-chocolate";
             MethodInfo tick = networkType.GetMethod("Tick");
+            FieldInfo localSign = networkType.GetField("SignText");
+            const string firstSign = "下班一起吃草 | 🥬";
+            string longestSign = String.Concat(System.Linq.Enumerable.Repeat("🐹", 24));
+            localSign.SetValue(a, firstSign);
+            localSign.SetValue(b, longestSign);
+            Type accessories = assembly.GetType("WheekKeys.PetAccessories", true);
+            object hostAccessories = Enum.ToObject(accessories, 3), noAccessories = Enum.ToObject(accessories, 0);
             Action<double, long> tickHost = (now, keys) => {
-                tick.Invoke(a, new object[] { now, skin, keys, 7L, "花生" });
+                tick.Invoke(a, new object[] { now, skin, keys, 7L, "花生", hostAccessories });
                 Relay(host, guest);
             };
             Action<double> tickGuest = now => {
-                tick.Invoke(b, new object[] { now, skin, 0L, 0L, "小豆" });
+                tick.Invoke(b, new object[] { now, skin, 0L, 0L, "小豆", noAccessories });
                 Relay(guest, host);
             };
             tickHost(1.0, 31);
@@ -43,9 +50,13 @@ internal static class FriendNetworkSmokeTest
             IDictionary peers = (IDictionary)networkType.GetProperty("Members").GetValue(b, null);
             Check(peers.Count == 1, "guest admission and room peer sync");
             object peer = null; foreach (DictionaryEntry item in peers) peer = item.Value;
+            FieldInfo peerAccessories = peer.GetType().GetField("Accessories");
+            Check(Equals(peerAccessories.GetValue(peer), hostAccessories), "new friend sees both accessories");
             Check((string)skinType.GetField("Id").GetValue(peer.GetType().GetField("Skin").GetValue(peer)) == skinId, "exact skin update");
             Check((long)peer.GetType().GetField("Keys").GetValue(peer) == 31L && (long)peer.GetType().GetField("Clicks").GetValue(peer) == 7L, "legacy WK1 counters");
             Check((string)peer.GetType().GetField("Nickname").GetValue(peer) == "花生", "WN1 nickname");
+            FieldInfo remoteSign = peer.GetType().GetField("SignText");
+            Check((string)remoteSign.GetValue(peer) == firstSign, "late join receives the host's sign");
             MethodInfo recordKey = networkType.GetMethod("RecordKey"), recordClick = networkType.GetMethod("RecordClick");
             recordKey.Invoke(a, new object[] { 0x10, 1.2 }); recordKey.Invoke(a, new object[] { 57, 1.2 });
             recordKey.Invoke(a, new object[] { 0, 1.2 }); recordKey.Invoke(a, new object[] { 511, 1.2 });
@@ -61,8 +72,12 @@ internal static class FriendNetworkSmokeTest
             object reversePeer = null;
             foreach (DictionaryEntry item in (IDictionary)networkType.GetProperty("Members").GetValue(a, null)) reversePeer = item.Value;
             Check(reversePeer != null, "both sides discovered after staggered join");
+            Check((string)remoteSign.GetValue(reversePeer) == longestSign, "24 four-byte characters reach the host");
             MethodInfo read = networkType.GetMethod("ReadPeer", PrivateInstance);
             string session = (string)networkType.GetField("session", PrivateInstance).GetValue(a);
+            foreach (string invalid in new[] { "!!!!", "/w==", "YQpi", Convert.ToBase64String(new byte[97]) })
+                read.Invoke(b, new object[] { "WB1|" + session + "|" + invalid, 1.3 });
+            Check((string)remoteSign.GetValue(peer) == firstSign, "invalid sign data keeps the last good text");
             int queued = QueueCount(peer);
             long nextSequence = (long)peer.GetType().GetField("ActionSequence", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(peer) + 1;
             read.Invoke(b, new object[] { "WA1|" + session + "|" + nextSequence + "|k30", 1.3 });
@@ -89,12 +104,21 @@ internal static class FriendNetworkSmokeTest
                 Take(take, reversePeer, 2.7) == "k30", "reverse room click then real key A");
             Check(Take(take, reversePeer, 2.76) == "k16", "好友发来的 Q 保留实际键位");
             networkType.GetProperty("ShareActivity").SetValue(a, false, null);
+            localSign.SetValue(a, "午休中");
+            hostAccessories = noAccessories;
             recordKey.Invoke(a, new object[] { 57, 2.6 });
             recordKey.Invoke(a, new object[] { 30, 2.6 });
             Check(PendingCount(a, networkType) == 0, "local sharing disabled does not queue recording");
             tickHost(2.6, 32);
             tickGuest(2.6);
+            Check(Equals(peerAccessories.GetValue(peer), noAccessories), "removing accessories reaches guests while action sharing is off");
             Check(!(bool)peer.GetType().GetField("SharingActivity").GetValue(peer), "pause propagates to the other peer");
+            Check((string)remoteSign.GetValue(peer) == "午休中", "editing a sign while actions are paused");
+            localSign.SetValue(a, "");
+            networkType.GetMethod("RefreshState").Invoke(a, null);
+            tickHost(2.7, 32);
+            tickGuest(2.7);
+            Check((string)remoteSign.GetValue(peer) == "", "clear is published immediately without resuming actions");
             Set(networkType, a, "actionSequence", 4L);
             networkType.GetProperty("ShareActivity").SetValue(a, true, null);
             recordKey.Invoke(a, new object[] { 0x10, 2.8 });

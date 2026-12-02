@@ -47,6 +47,20 @@ internal static class PixelSkinSmokeTest
             ready.SetValue(owner, true);
             settings = (Window)Activator.CreateInstance(assembly.GetType("WheekKeys.PetSettings", true), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { owner }, null);
             CheckSettingsLabels(settings, assembly, owner);
+            CheckAccessories(settings, owner, profile, restore);
+            var signEditor = LogicalElements(settings).OfType<TextBox>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "霓虹牌文字");
+            var saveSign = LogicalElements(settings).OfType<Button>().Single(x => System.Windows.Automation.AutomationProperties.GetAutomationId(x) == "save-neon-sign");
+            signEditor.Text = "  下班一起吃草  ";
+            saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(signEditor.Text == "下班一起吃草" && File.ReadAllLines(profile)[16] == signEditor.Text, "sign editor saves the normalized line");
+            signEditor.Text = new string('草', 25);
+            saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(File.ReadAllLines(profile)[16] == "下班一起吃草", "an invalid edit preserves the saved sign");
+            restore.Invoke(owner, null);
+            Check(Field(Field(owner, "scene"), "signDrawing") != null && ((Window)owner).Width > 310, "restored sign has room beside the original size pet");
+            signEditor.Text = "";
+            saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(File.ReadAllLines(profile)[16] == "" && ((Window)owner).Width == 310, "clearing removes the local sign");
             CheckStartupRegistration(assembly, owner);
             FieldInfo buttonsField = settings.GetType().GetField("skinButtons", BindingFlags.Instance | BindingFlags.NonPublic);
             IDictionary buttons = (IDictionary)buttonsField.GetValue(settings);
@@ -65,6 +79,7 @@ internal static class PixelSkinSmokeTest
                 Check(label.Length > 0 && !label.StartsWith("像素") && System.Windows.Automation.AutomationProperties.GetName(button) == label, "coat label " + activeId);
                 string[] lines = File.ReadAllLines(profile);
                 Check(lines.Length >= 10 && lines[5] == activeId, "saved skin " + entry.Key);
+                Check(lines[15] == "3", "changing coat keeps both accessories");
                 Check(lines[0] == "111" && lines[1] == "222" && lines[2] == "310" && lines[3] == "False" && lines[4] == "True" && lines[6] == "False" && lines[7] == "12345" && lines[8] == "6789" && lines[9] == "测试豚鼠", "preserved profile " + entry.Key);
             }
             IDictionary desks = (IDictionary)Field(settings, "deskSkinButtons");
@@ -79,6 +94,12 @@ internal static class PixelSkinSmokeTest
             updateFriends.Invoke(friendDesktop, new object[] { network, 1.0, false, true, false });
             object friend = ((IDictionary)Field(friendDesktop, "windows")).Values.Cast<object>().Single();
             object friendScene = Field(friend, "scene");
+            PropertyInfo friendAccessories = friendScene.GetType().GetProperty("Accessories");
+            Check(Convert.ToInt32(friendAccessories.GetValue(friendScene, null)) == 0, "legacy friend starts without accessories");
+            network.GetType().GetMethod("ReadPeer", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(network,
+                new object[] { "WE1|11111111111111111111111111111111|2", 1.01 });
+            updateFriends.Invoke(friendDesktop, new object[] { network, 1.01, false, true, false });
+            Check(Convert.ToInt32(friendAccessories.GetValue(friendScene, null)) == 2, "friend wears their own headphones");
             PropertyInfo friendDesk = friendScene.GetType().GetProperty("Desk");
             object originalFriendDesk = friendDesk.GetValue(friendScene, null);
             foreach (string id in new[] { "meadow", "peach", "mocha", "californian" })
@@ -150,6 +171,35 @@ internal static class PixelSkinSmokeTest
     private static void Check(bool condition, string label)
     {
         if (!condition) throw new InvalidOperationException("Check failed: " + label);
+    }
+
+    private static void CheckAccessories(Window settings, object owner, string profile, MethodInfo restore)
+    {
+        var switches = LogicalElements(settings).OfType<ToggleButton>();
+        ToggleButton glasses = switches.Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "accessory-sunglasses");
+        ToggleButton headphones = switches.Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "accessory-headphones");
+        object scene = Field(owner, "scene");
+        PropertyInfo selection = scene.GetType().GetProperty("Accessories");
+        Check(glasses.IsChecked == false && headphones.IsChecked == false && Convert.ToInt32(selection.GetValue(scene, null)) == 0,
+            "legacy profile starts with neither accessory");
+        glasses.IsChecked = true;
+        Check(File.ReadAllLines(profile)[15] == "1", "wear sunglasses");
+        headphones.IsChecked = true;
+        string[] both = File.ReadAllLines(profile);
+        Check(both[15] == "3", "wear both accessories");
+        glasses.IsChecked = false;
+        Check(File.ReadAllLines(profile)[15] == "2", "remove glasses independently");
+        headphones.IsChecked = false;
+        Check(File.ReadAllLines(profile)[15] == "0", "remove both");
+        File.WriteAllLines(profile, both);
+        restore.Invoke(owner, null);
+        Check(Convert.ToInt32(selection.GetValue(scene, null)) == 3, "restore both on next launch");
+        both[15] = "unknown";
+        File.WriteAllLines(profile, both);
+        restore.Invoke(owner, null);
+        Check(Convert.ToInt32(selection.GetValue(scene, null)) == 0, "invalid setting falls back to no accessories");
+        headphones.IsChecked = true;
+        glasses.IsChecked = true;
     }
 
     private static void CheckReleaseSelection(Assembly app)

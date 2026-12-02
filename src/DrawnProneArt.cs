@@ -297,11 +297,14 @@ namespace WheekKeys
                 Math.Max(-2, Math.Min(2, Math.Round(delta.Y / divisor * 2))));
         }
 
-        public void Draw(DrawingContext dc, Rect bounds, Vector gaze, int blink, double sleepy, double eyeScale, int mouth)
+        public void Draw(DrawingContext dc, Rect bounds, Vector gaze, int blink, double sleepy, double eyeScale, int mouth, PetAccessories accessories)
         {
             dc.PushTransform(new ScaleTransform(-1, 1, bounds.X + bounds.Width / 2, 0));
             dc.DrawImage(Texture(Mouth.Frames[Math.Max(0, Math.Min(3, mouth))]), bounds);
             DrawEyes(dc, bounds, gaze, blink, sleepy, eyeScale);
+            if (accessories != PetAccessories.None)
+                AccessoryArt.Draw(dc, accessories, true, new Rect(bounds.X + bounds.Width * 0.50, bounds.Y + bounds.Height * 0.06,
+                    bounds.Width * 0.48, bounds.Height * 0.536));
             dc.Pop();
         }
 

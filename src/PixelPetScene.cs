@@ -33,6 +33,7 @@ namespace WheekKeys
         private Brush ForelegEdge;
         private DrawnProneArt drawnProne;
         private PetSkin skin;
+        private PetAccessories accessories;
         private DeskSkin desk = DeskSkin.Default;
         private static readonly Dictionary<string, FormattedText> Labels = new Dictionary<string, FormattedText>();
         private static readonly Dictionary<string, ImageSource> Portraits = new Dictionary<string, ImageSource>();
@@ -78,7 +79,14 @@ namespace WheekKeys
         private readonly MouthAnimation mouth = new MouthAnimation();
         private bool sleepVisualActive;
 
-        internal Point HeadTop { get { return new Point(bodyBounds.Left + bodyBounds.Width / 2 + SceneOffsetX, bodyBounds.Top - 8); } }
+        internal Point HeadTop
+        {
+            get
+            {
+                double clearance = (accessories & PetAccessories.Headphones) != 0 && !skin.IsProne ? bodyBounds.Height * 12 / 104 : 8;
+                return new Point(bodyBounds.Left + bodyBounds.Width / 2 + SceneOffsetX, bodyBounds.Top - clearance);
+            }
+        }
         internal event Action HeadPositionChanged;
 
         [StructLayout(LayoutKind.Sequential)]
@@ -257,6 +265,18 @@ namespace WheekKeys
         {
             get { return showKeyLabels; }
             set { showKeyLabels = value; InvalidateVisual(); }
+        }
+
+        public PetAccessories Accessories
+        {
+            get { return accessories; }
+            set
+            {
+                if (accessories == value) return;
+                accessories = value;
+                if (HeadPositionChanged != null) HeadPositionChanged();
+                InvalidateVisual();
+            }
         }
 
         public DeskSkin Desk
@@ -642,6 +662,7 @@ namespace WheekKeys
             }
             else nextBody.Offset(lean + startle.X, dip + startle.Y);
             SetBodyBounds(nextBody);
+            if (signDrawing != null) dc.DrawDrawing(signDrawing);
             dc.PushTransform(new TranslateTransform(SceneOffsetX, 0));
             int blink = sleep.IsWaking(now) ? 0 : blinkFrame;
             var twist = tilt == 0 ? null : new RotateTransform(tilt, bodyBounds.X + bodyBounds.Width / 2, bodyBounds.Y + bodyBounds.Height * 0.6);
@@ -658,7 +679,7 @@ namespace WheekKeys
                 }
                 if (twist != null) dc.PushTransform(twist);
                 if (drawnProne.Compact) DrawCompactFeet(dc, drawnPose, startle, now, true);
-                Eyes.Draw(dc, bodyBounds, headOffset, blink, drowsiness, eyeScale, mouth.Frame, dozeMouth);
+                Eyes.Draw(dc, bodyBounds, headOffset, blink, drowsiness, eyeScale, mouth.Frame, dozeMouth, accessories);
                 if (drawnProne.Compact) DrawCompactFeet(dc, drawnPose, startle, now, false);
                 else { DrawDrawnArm(dc, rp, true); DrawDrawnArm(dc, lp, false); }
                 if (twist != null) dc.Pop();
@@ -666,7 +687,7 @@ namespace WheekKeys
             else
             {
                 if (twist != null) dc.PushTransform(twist);
-                Eyes.Draw(dc, bodyBounds, headOffset, blink, drowsiness, eyeScale, mouth.Frame, dozeMouth);
+                Eyes.Draw(dc, bodyBounds, headOffset, blink, drowsiness, eyeScale, mouth.Frame, dozeMouth, accessories);
                 if (twist != null) dc.Pop();
                 if (PenActive(now)) DrawPen(dc); else DrawMouse(dc, click);
                 PixelKeyboardArt.Draw(dc, desk, right.Scan, r, left.Scan, l);

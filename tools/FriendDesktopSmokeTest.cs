@@ -82,7 +82,8 @@ internal static class FriendDesktopSmokeTest
         Point anchor = (Point)scene.GetType().GetProperty("HeadTop", Private).GetValue(scene, null);
         Point head = scene.TransformToAncestor(window).Transform(anchor);
         Rect bounds = label.TransformToAncestor(window).TransformBounds(new Rect(label.RenderSize));
-        Check(Math.Abs(bounds.Left + bounds.Width / 2 - head.X) < 0.5, "friend name centered over head");
+        Check(Math.Abs(bounds.Left + bounds.Width / 2 - head.X) < 0.5,
+            "friend name centered over head: " + bounds + ", head " + head + ", window " + window.Width + ", label " + label.Text);
         Check(bounds.Top >= 0 && Math.Abs(head.Y - bounds.Bottom - 4) < 0.5, "friend name above head within window");
         return bounds;
     }
@@ -165,6 +166,18 @@ internal static class FriendDesktopSmokeTest
             read.Invoke(network,new object[]{"WS1|"+id+"|pixel-tricolor|0",1.3});
             Call(stage,"Update",network,1.3,true,false);
             Check(label.Text=="像素黄白 · 已暂停动作","paused sharing status remains visible");
+            string sign = "今天也要好好吃草";
+            string encodedSign = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(sign));
+            double petWidth = remoteView.Width;
+            read.Invoke(network, new object[] { "WB1|" + id + "|" + encodedSign, 1.31 });
+            Call(stage, "Update", network, 1.31, true, false); Pump(friend);
+            var drawing = (DrawingGroup)Field(remote, "signDrawing");
+            Check(drawing.Bounds.Right <= remote.Width && remoteView.Width > petWidth && drawing.Bounds.Left > 300,
+                "full sign fits beside the pet, including when key bubbles are disabled");
+            CheckNameAboveHead(friend, remote, label);
+            read.Invoke(network, new object[] { "WB1|" + id + "|", 1.32 });
+            Call(stage, "Update", network, 1.32, true, false); Pump(friend);
+            Check(Field(remote, "signDrawing") == null && remoteView.Width == petWidth, "clearing a sign gives back its desktop space");
             IntPtr handle=((HwndSource)PresentationSource.FromVisual(friend)).Handle;
             Check((GetWindowLong(handle,-20)&0x20)!=0,"click-through follows owner");
             owner.Hide(); Pump(owner); Check(!friend.IsVisible,"peer hides with owner");

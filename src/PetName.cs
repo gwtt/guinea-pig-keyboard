@@ -6,11 +6,20 @@ namespace WheekKeys
 {
     internal static class PetName
     {
+        public static bool TryNormalize(string input, out string name) { return PetText.TryNormalize(input, 16, out name); }
+        public static bool TryDecode(string encoded, out string name) { return PetText.TryDecode(encoded, 16, out name); }
+        public static string Encode(string name) { return PetText.Encode(name); }
+    }
+
+    internal static class PetText
+    {
+        internal const int SignLimit = 24;
+        internal const int SignPacketLimit = 37 + (SignLimit * 4 + 2) / 3 * 4;
         private static readonly UTF8Encoding Utf8 = new UTF8Encoding(false, true);
 
-        public static bool TryNormalize(string input, out string name)
+        public static bool TryNormalize(string input, int limit, out string text)
         {
-            name = null;
+            text = null;
             if (input == null) return false;
             string value = input.Trim();
             int scalars = 0;
@@ -23,32 +32,30 @@ namespace WheekKeys
                 if (category == UnicodeCategory.Control || category == UnicodeCategory.LineSeparator ||
                     category == UnicodeCategory.ParagraphSeparator || c == '\u061c' || c == '\u200e' || c == '\u200f' ||
                     (c >= '\u202a' && c <= '\u202e') || (c >= '\u2066' && c <= '\u2069')) return false;
-                if (++scalars > 16) return false;
+                if (++scalars > limit) return false;
                 if (Char.IsHighSurrogate(c)) i++;
             }
-            try { if (Utf8.GetByteCount(value) > 64) return false; }
-            catch (EncoderFallbackException) { return false; }
-            name = value;
+            text = value;
             return true;
         }
 
-        public static string Encode(string name)
+        public static string Encode(string text)
         {
-            return Convert.ToBase64String(Utf8.GetBytes(name));
+            return Convert.ToBase64String(Utf8.GetBytes(text));
         }
 
-        public static bool TryDecode(string encoded, out string name)
+        public static bool TryDecode(string encoded, int limit, out string text)
         {
-            name = null;
-            if (encoded.Length > 88) return false;
+            text = null;
+            if (encoded.Length > (limit * 4 + 2) / 3 * 4) return false;
             try
             {
                 byte[] bytes = Convert.FromBase64String(encoded);
-                if (bytes.Length > 64 || Convert.ToBase64String(bytes) != encoded) return false;
+                if (bytes.Length > limit * 4 || Convert.ToBase64String(bytes) != encoded) return false;
                 string decoded = Utf8.GetString(bytes);
                 string normalized;
-                if (!TryNormalize(decoded, out normalized) || normalized != decoded) return false;
-                name = decoded;
+                if (!TryNormalize(decoded, limit, out normalized) || normalized != decoded) return false;
+                text = decoded;
                 return true;
             }
             catch (FormatException) { return false; }

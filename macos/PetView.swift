@@ -49,6 +49,19 @@ final class PetView: NSView {
         return urls[0]
     }
     var deskSkinID = "meadow" { didSet { needsDisplay = true } }
+    var signText = "" {
+        didSet {
+            guard signText != oldValue else { return }
+            sign = signText.isEmpty ? nil : NeonSign(signText)
+            needsDisplay = true
+        }
+    }
+    private var sign: NeonSign?
+    var sceneWidth: CGFloat { max(400, (sign?.plate.maxX ?? 0) + 10) }
+    func windowSize(forPetSize size: NSSize) -> NSSize {
+        NSSize(width: size.width * (sceneWidth / 400), height: size.height)
+    }
+    var accessories: PetAccessories = [] { didSet { if oldValue != accessories { needsDisplay = true } } }
     var sleepDelay: TimeInterval? = 30 {
         didSet {
             guard oldValue != sleepDelay else { return }
@@ -72,8 +85,8 @@ final class PetView: NSView {
     override func mouseDown(with event: NSEvent) {
         if event.clickCount == 2, let onPetHead = onPetHead {
             let point = convert(event.locationInWindow, from: nil)
-            let scale = min(bounds.width / 400, bounds.height / 308)
-            let p = CGPoint(x: (point.x - (bounds.width - 400 * scale) / 2) / scale - 9,
+            let scale = min(bounds.width / sceneWidth, bounds.height / 308)
+            let p = CGPoint(x: (point.x - (bounds.width - sceneWidth * scale) / 2) / scale - 9,
                             y: (point.y - (bounds.height - 308 * scale) / 2) / scale)
             if currentPose(ProcessInfo.processInfo.systemUptime).body.contains(p) { onPetHead(); return }
         }
@@ -571,14 +584,34 @@ final class PetView: NSView {
         guard let artwork = deskSkinID == "meadow" ? image("keyboard.png") : themedImage("keyboard", deskSkinID) else { return }
         drawImage(artwork, Self.keyboardBounds, ctx)
     }
+    private func drawAccessories(in body: CGRect, _ ctx: CGContext) {
+        guard !accessories.isEmpty else { return }
+        let frame: CGRect
+        if skin.usesDrawnArt {
+            frame = CGRect(x: body.minX + body.width * 0.50, y: body.minY + body.height * 0.06,
+                           width: body.width * 0.48, height: body.height * 0.536)
+        } else {
+            let sx = body.width / 100, sy = body.height / (skin.isProne ? 58 : 104)
+            frame = skin.isProne
+                ? CGRect(x: body.minX + 38 * sx, y: body.minY - 5 * sy, width: 64 * sx, height: 40 * sy)
+                : CGRect(x: body.minX, y: body.minY - 8 * sy, width: body.width, height: 56 * sy)
+        }
+        let pose = skin.isProne ? "side" : "front"
+        ctx.saveGState()
+        if skin.usesDrawnArt { ctx.interpolationQuality = .high }
+        if accessories.contains(.sunglasses) { sprite("accessory-\(pose)-sunglasses.png", frame, ctx) }
+        if accessories.contains(.headphones) { sprite("accessory-\(pose)-headphones.png", frame, ctx) }
+        ctx.restoreGState()
+    }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
-        let scale = min(bounds.width / 400, bounds.height / 308)
+        let scale = min(bounds.width / sceneWidth, bounds.height / 308)
         guard scale > 0 else { return }
         ctx.saveGState()
-        ctx.translateBy(x: (bounds.width - 400 * scale) / 2, y: (bounds.height - 308 * scale) / 2)
+        ctx.translateBy(x: (bounds.width - sceneWidth * scale) / 2, y: (bounds.height - 308 * scale) / 2)
         ctx.scaleBy(x: scale, y: scale)
+        sign?.draw(in: ctx)
         ctx.translateBy(x: 9, y: 0)
         ctx.interpolationQuality = .none
         let now = ProcessInfo.processInfo.systemUptime
@@ -625,6 +658,7 @@ final class PetView: NSView {
                     drawImage(eye, eyeRect, ctx)
                 }
             }
+            drawAccessories(in: bodyRect, ctx)
             ctx.restoreGState()
         } else if let custom = skin.bodyImage {
             drawImage(custom, bodyRect, ctx)
@@ -655,6 +689,7 @@ final class PetView: NSView {
                 ctx.scaleBy(x: 1, y: 1.32); ctx.translateBy(x: 0, y: -eyeY)
                 skin.drawEyes(in: bodyRect, frame: eyeFrame, context: ctx); ctx.restoreGState()
             } else { skin.drawEyes(in: bodyRect, frame: eyeFrame, context: ctx) }
+            drawAccessories(in: bodyRect, ctx)
         }
         if now < panicUntil {
             ("!" as NSString).draw(at: CGPoint(x: bodyRect.maxX - 8, y: bodyRect.minY - 20),
@@ -800,6 +835,48 @@ final class PetView: NSView {
         }
         text.draw(at: CGPoint(x: -size.width/2, y: -2 - size.height/2), withAttributes: attrs)
         ctx.restoreGState()
+    }
+}
+
+@MainActor private struct NeonSign {
+    let plate: CGRect
+    private let caption: NSAttributedString
+    private let textSize: CGSize
+
+    init(_ text: String) {
+        let glow = NSShadow()
+        glow.shadowColor = NSColor(calibratedRed: 1, green: 0.36, blue: 0.73, alpha: 0.9)
+        glow.shadowBlurRadius = 3.5
+        glow.shadowOffset = .zero
+        caption = NSAttributedString(string: text, attributes: [
+            .font: NSFont.systemFont(ofSize: 26, weight: .semibold),
+            .foregroundColor: NSColor(calibratedRed: 1, green: 0.89, blue: 0.96, alpha: 1),
+            .shadow: glow
+        ])
+        textSize = caption.size()
+        plate = CGRect(x: 337, y: 114, width: max(68, ceil(textSize.width) + 30), height: max(49, ceil(textSize.height) + 12))
+    }
+
+    func draw(in ctx: CGContext) {
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.setFillColor(NSColor(calibratedRed: 0.25, green: 0.22, blue: 0.33, alpha: 1).cgColor)
+        for rect in [CGRect(x: plate.midX - 4, y: plate.maxY - 2, width: 8, height: 33),
+                     CGRect(x: plate.midX - 21, y: plate.maxY + 26, width: 42, height: 6)] {
+            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil))
+            ctx.fillPath()
+        }
+        let rim = CGPath(roundedRect: plate, cornerWidth: 9, cornerHeight: 9, transform: nil)
+        ctx.setFillColor(NSColor(calibratedRed: 0.14, green: 0.11, blue: 0.21, alpha: 1).cgColor)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.27, green: 0.94, blue: 0.88, alpha: 0.24).cgColor)
+        ctx.setLineWidth(9)
+        ctx.addPath(rim)
+        ctx.drawPath(using: .fillStroke)
+        ctx.setLineWidth(2.2)
+        ctx.setStrokeColor(NSColor(calibratedRed: 0.49, green: 0.98, blue: 0.91, alpha: 1).cgColor)
+        ctx.addPath(rim)
+        ctx.strokePath()
+        caption.draw(at: CGPoint(x: plate.midX - textSize.width / 2, y: plate.midY - textSize.height / 2))
     }
 }
 

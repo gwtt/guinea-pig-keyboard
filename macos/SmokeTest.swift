@@ -92,6 +92,18 @@ import AppKit
     precondition(namedPeers[remoteID]?.nickname == "小猪" && namedPeers[remoteID]?.seen == 14)
     LocalPeers.apply(bytes: namePacket(remoteID, ""), ownID: ownID, now: 15, peers: &namedPeers)
     precondition(namedPeers[remoteID]?.nickname == "" && namedPeers[remoteID]?.seen == 14)
+    let signPrefix = "WB1|\(remoteID)|"
+    let fullSign = String(repeating: "🐹", count: 24)
+    for line in [fullSign, "下班 | 吃草", ""] {
+        let packet = signPrefix + Data(line.utf8).base64EncodedString()
+        precondition(RoomTransport.validPlaintext(packet))
+        precondition(LocalPeers.apply(bytes: Array(packet.utf8), ownID: ownID, now: 15, peers: &namedPeers))
+        precondition(namedPeers[remoteID]?.signText == line && namedPeers[remoteID]?.seen == 14)
+    }
+    for bad in ["/w==", "YQpi", Data(String(repeating: "草", count: 25).utf8).base64EncodedString()] {
+        precondition(!RoomTransport.validPlaintext(signPrefix + bad))
+        precondition(!LocalPeers.apply(bytes: Array((signPrefix + bad).utf8), ownID: ownID, now: 15, peers: &namedPeers))
+    }
     precondition(parse(String(decoding: namePacket(remoteID, "小猪"), as: UTF8.self)) == nil)
     let peerMap = [parsed.0: parsed.1]
     print("Verified room state packet validation")
@@ -130,6 +142,13 @@ import AppKit
         LocalPeers.apply(bytes: Array(message.utf8), ownID: ownID, now: now, peers: &namedPeers)
     }
     let appearance = "WS1|\(remoteID)|drawn-tricolor|1"
+    precondition(namedPeers[remoteID]?.accessories == [])
+    for mask in [1, 3, 2, 0] {
+        let packet = "WE1|\(remoteID)|\(mask)"
+        precondition(RoomTransport.validPlaintext(packet) && apply(packet, now: 16))
+        precondition(namedPeers[remoteID]?.accessories.rawValue == mask)
+    }
+    precondition(!RoomTransport.validPlaintext("WE1|\(remoteID)|4") && !apply("WE1|\(remoteID)|bad", now: 16))
     let action = "WA1|\(remoteID)|1|k30,k328,l,r"
     precondition(RoomTransport.validPlaintext(appearance) && RoomTransport.validPlaintext(action))
     precondition(!RoomTransport.validPlaintext("WA1|\(remoteID)|1|") &&
@@ -203,6 +222,18 @@ import AppKit
     precondition(availableUpdateButton.isHidden)
     settingsView.layoutSubtreeIfNeeded()
     let controls = descendants(settingsView).compactMap { $0 as? NSButton }
+    guard let signInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "霓虹牌文字" }) else {
+        fatalError("Sign editor missing")
+    }
+    var savedSigns: [String] = []
+    settings.onSaveSign = { savedSigns.append($0) }
+    settings.setSignEditor("原来的牌子")
+    precondition(signInput.stringValue == "原来的牌子")
+    for line in ["  午休中  ", String(repeating: "草", count: 25), ""] {
+        signInput.stringValue = line
+        signInput.sendAction(signInput.action, to: signInput.target)
+    }
+    precondition(savedSigns == ["午休中", ""])
     precondition(controls.contains { $0.title == "反馈问题" && !$0.isHiddenOrHasHiddenAncestor })
     precondition(!controls.contains { $0.title == "回到右下角" || $0.title.contains("局域网") })
     guard let login = controls.first(where: { $0.title == "开机自启" }) else { fatalError("Login switch missing") }
@@ -226,6 +257,17 @@ import AppKit
     let sizeControl = sliders.first { $0.doubleValue == 0.6 }!
     let opacityControl = sliders.first { $0.doubleValue == 1 }!
     settings.refreshOptions(opacity: 0.6, desk: "mocha")
+    let glasses = controls.first { $0.title == "墨镜" }!, headphones = controls.first { $0.title == "耳机" }!
+    var worn: PetAccessories = []
+    settings.onAccessoriesChange = { worn = $0 }
+    glasses.performClick(nil)
+    precondition(worn == .sunglasses)
+    headphones.performClick(nil)
+    precondition(worn == [.sunglasses, .headphones])
+    glasses.performClick(nil)
+    precondition(worn == .headphones)
+    settings.refreshOptions(opacity: 0.6, desk: "mocha", accessories: .sunglasses)
+    precondition(glasses.state == .on && headphones.state == .off)
     var sizeChanged = -1.0, opacityChanged = -1.0, desk = ""
     settings.onScaleChange = { sizeChanged = $0 }
     settings.onOpacityChange = { opacityChanged = $0 }
@@ -364,6 +406,13 @@ import AppKit
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: false) { _ in nil }
     precondition(friend.frame.origin == movedOrigin && friend.frame.size == owner.frame.size,
                  "好友窗口应跟随缩放并保留拖动后的位置")
+    var signedPeer = firstPeer
+    signedPeer.signText = "正在吃草"
+    desktop.update(owner: owner, members: [remoteID: signedPeer], clickThrough: false, showLabels: false) { _ in nil }
+    precondition((friend.contentView as? PetView)?.signText == signedPeer.signText &&
+                 friend.frame.width > owner.frame.width && friend.frame.height == owner.frame.height)
+    desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: false) { _ in nil }
+    precondition((friend.contentView as? PetView)?.signText == "" && friend.frame.size == owner.frame.size)
     owner.orderOut(nil)
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: true) { _ in nil }
     precondition(!friend.isVisible, "Friend remained visible after owner hid")
@@ -403,6 +452,12 @@ import AppKit
         }
         view.selectSkin(skin.id)
         let idle = snapshot()
+        var combinations: Set<Data> = [idle]
+        for selection: PetAccessories in [.sunglasses, .headphones, [.sunglasses, .headphones]] {
+            view.accessories = selection
+            precondition(combinations.insert(snapshot()).inserted, "Missing accessory layer for " + skin.id)
+        }
+        view.accessories = []
         precondition(idleFrames.insert(idle).inserted, "Identical appearance: \(skin.id)")
         precondition(skin.portrait(size: NSSize(width: 38, height: 40)) != nil, "Missing portrait: \(skin.id)")
         print("Rendered \(skin.id)")

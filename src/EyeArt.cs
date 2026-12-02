@@ -149,11 +149,11 @@ namespace WheekKeys
             Draw(dc, bodyBounds, head, blinkFrame, drowsiness, eyeScale, mouth, 0);
         }
 
-        public void Draw(DrawingContext dc, Rect bodyBounds, Vector head, int blinkFrame, double drowsiness, double eyeScale, int mouth, int dozeMouth)
+        public void Draw(DrawingContext dc, Rect bodyBounds, Vector head, int blinkFrame, double drowsiness, double eyeScale, int mouth, int dozeMouth, PetAccessories accessories = PetAccessories.None)
         {
             if (_drawn != null)
             {
-                _drawn.Draw(dc, bodyBounds, head, blinkFrame, drowsiness, eyeScale, mouth);
+                _drawn.Draw(dc, bodyBounds, head, blinkFrame, drowsiness, eyeScale, mouth, accessories);
                 return;
             }
             BitmapSource headImage;
@@ -184,6 +184,25 @@ namespace WheekKeys
             dc.DrawImage(headImage, new Rect(bodyBounds.X - Padding * sx, bodyBounds.Y - (Padding + BodyLift) * sy,
                 (_sourceWidth + Padding * 2) * sx, (_sourceHeight + Padding * 2 + BodyLift) * sy));
             DrawEyes(dc, bodyBounds, head, blinkFrame, drowsiness, eyeScale);
+            if ((accessories & PetAccessories.Sunglasses) != 0) DrawAccessory(dc, bodyBounds, head, PetAccessories.Sunglasses);
+            if ((accessories & PetAccessories.Headphones) != 0) DrawAccessory(dc, bodyBounds, head, PetAccessories.Headphones);
+        }
+
+        private void DrawAccessory(DrawingContext dc, Rect bounds, Vector head, PetAccessories accessory)
+        {
+            bool profile = _eyePositions == ProfileEye;
+            bool followsEyes = accessory == PetAccessories.Sunglasses;
+            Rect eyes = EyeBounds(_eyePositions[0], bounds, head, 1, followsEyes);
+            if (!profile) eyes.Union(EyeBounds(RightX, bounds, head, 1, followsEyes));
+            Point center = new Point(eyes.X + eyes.Width / 2, eyes.Y + eyes.Height / 2);
+            double sx = bounds.Width / 100, sy = bounds.Height / (profile ? 58 : 104);
+            // Both layers share a canvas registered to the centre of the eyes.
+            Rect frame = profile
+                ? new Rect(center.X - 38 * sx, center.Y - 27 * sy, 64 * sx, 40 * sy)
+                : new Rect(center.X - 50.5 * sx, center.Y - 41 * sy, 100 * sx, 56 * sy);
+            dc.PushTransform(new RotateTransform(head.X * HeadTiltRadians * 180 / Math.PI, center.X, center.Y));
+            AccessoryArt.Draw(dc, accessory, profile, frame);
+            dc.Pop();
         }
 
         public void DrawEyes(DrawingContext dc, Rect bounds, Vector head)
@@ -204,14 +223,14 @@ namespace WheekKeys
             foreach (int x in _eyePositions) dc.DrawImage(eye, EyeBounds(x, bounds, head, eyeScale));
         }
 
-        private Rect EyeBounds(int x, Rect bounds, Vector head, double eyeScale)
+        private Rect EyeBounds(int x, Rect bounds, Vector head, double eyeScale, bool followFace = true)
         {
             double px = x * _sourceWidth / 100.0;
             double ey = _eyeHeightRatio * _sourceHeight;
             double es = EyeSize * _sourceWidth / 100.0;
             double angle = head.X * TurnRadians;
-            Point center = DeformFace(new Point(px + es / 2.0, ey + es / 2.0),
-                head, Math.Cos(angle), Math.Sin(angle));
+            Point center = new Point(px + es / 2.0, ey + es / 2.0);
+            if (followFace) center = DeformFace(center, head, Math.Cos(angle), Math.Sin(angle));
             double tilt = head.X * HeadTiltRadians;
             center = TiltHead(center, head, Math.Cos(tilt), Math.Sin(tilt));
             double sx = bounds.Width / _sourceWidth;

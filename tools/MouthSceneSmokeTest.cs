@@ -37,6 +37,20 @@ internal static class MouthSceneSmokeTest
     {
         int changed = 0; for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) changed++; return changed;
     }
+    private static void CheckAccessoryFrames(object scene, byte[] bare, string id)
+    {
+        PropertyInfo selection = scene.GetType().GetProperty("Accessories");
+        var frames = new List<byte[]> { bare };
+        for (int mask = 1; mask <= 3; mask++)
+        {
+            selection.SetValue(scene, Enum.ToObject(selection.PropertyType, mask), null);
+            byte[] frame = Render(scene);
+            foreach (byte[] previous in frames) Check(Differences(previous, frame) > 0, id + " distinct accessory combination " + mask);
+            frames.Add(frame);
+        }
+        selection.SetValue(scene, Enum.ToObject(selection.PropertyType, 0), null);
+        Check(Differences(bare, Render(scene)) == 0, id + " removing accessories restores original frame");
+    }
     private static int PinkPixels(byte[] pixels, int width, Rect region)
     {
         int count = 0;
@@ -62,7 +76,9 @@ internal static class MouthSceneSmokeTest
                 string id = (string)skins.GetField("Id").GetValue(skin);
                 bool prone = id.StartsWith("prone-");
                 bool pixel = !prone;
-                byte[] resting = Render(scene); SetMouth(scene, true); byte[] smacking = Render(scene);
+                byte[] resting = Render(scene);
+                CheckAccessoryFrames(scene, resting, id);
+                SetMouth(scene, true); byte[] smacking = Render(scene);
                 int changed = Differences(resting, smacking);
                 object art = Field(Field(renderer, "Eyes"), "_mouth");
                 byte[][] raw = (byte[][])art.GetType().GetField("Pixels").GetValue(art);

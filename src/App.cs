@@ -143,7 +143,7 @@ namespace WheekKeys
                 bool pressed = IsKeyDown(0x12);
                 if (!pressed && input != null) input.ClearHeldAlt();
                 SetAltHeld(pressed);
-                peers.Tick(now, scene.Skin, keyCount, clickCount, nickname);
+                peers.Tick(now, scene.Skin, keyCount, clickCount, nickname, scene.Accessories);
                 friends.Update(peers, now, clickThrough, scene.ShowKeyLabels, altHeld);
                 LocalPeers.ReceivedInteraction interaction;
                 if (peers.TryTakeReceivedInteraction(out interaction))
@@ -306,6 +306,7 @@ namespace WheekKeys
         }
 
         internal PetSkin ActiveSkin { get { return scene.Skin; } }
+        internal PetAccessories Accessories { get { return scene.Accessories; } }
         internal DeskSkin ActiveDeskSkin { get { return scene.Desk; } }
         internal CursorTheme ActiveCursorTheme { get { return cursorTheme; } }
         internal bool LabelsVisible { get { return scene.ShowKeyLabels; } }
@@ -315,6 +316,7 @@ namespace WheekKeys
         internal long KeyCount { get { return keyCount; } }
         internal long ClickCount { get { return clickCount; } }
         internal string Nickname { get { return nickname; } }
+        internal string SignText { get { return peers.SignText; } }
         internal AppUpdater Updater { get { return updater; } }
 
         internal async Task InstallUpdateAsync()
@@ -399,6 +401,29 @@ namespace WheekKeys
             return true;
         }
 
+        internal bool TrySetSignText(string input, out string error)
+        {
+            string text;
+            if (!PetText.TryNormalize(input, PetText.SignLimit, out text))
+            {
+                error = "请输入一行文字，最多 24 个字符。";
+                return false;
+            }
+            string previous = peers.SignText;
+            peers.SignText = text;
+            if (!SaveSettings())
+            {
+                peers.SignText = previous;
+                error = "牌子保存失败，请检查本地设置文件。";
+                return false;
+            }
+            scene.SignText = text;
+            ApplySize(petWidth);
+            peers.RefreshState();
+            error = null;
+            return true;
+        }
+
         internal void SetClickThrough(bool value)
         {
             clickThrough = value;
@@ -426,6 +451,13 @@ namespace WheekKeys
         {
             scene.Desk = desk;
             RefreshTrayMenu();
+            SaveSettings();
+        }
+
+        internal void SetAccessory(PetAccessories accessory, bool wear)
+        {
+            scene.Accessories = wear ? scene.Accessories | accessory : scene.Accessories & ~accessory;
+            peers.RefreshState();
             SaveSettings();
         }
 
@@ -459,7 +491,7 @@ namespace WheekKeys
             petWidth = Math.Max(0, Math.Min(FullPetWidth, width));
             if (petWidth > 0)
             {
-                viewport.Width = petWidth;
+                viewport.Width = petWidth * (scene.Width / PixelPetScene.SceneWidth);
                 viewport.Height = petWidth * 308.0 / 400.0;
                 placement.Resize(viewport.Width, viewport.Height);
             }
@@ -563,6 +595,9 @@ namespace WheekKeys
                     !bool.TryParse(values[3], out labels) || !bool.TryParse(values[4], out through) ||
                     double.IsNaN(left) || double.IsInfinity(left) || double.IsNaN(top) || double.IsInfinity(top) ||
                     double.IsNaN(width) || double.IsInfinity(width)) return;
+                string sign;
+                peers.SignText = values.Length > 16 && PetText.TryNormalize(values[16], PetText.SignLimit, out sign) ? sign : "";
+                scene.SignText = peers.SignText;
                 ApplySize(width);
                 Left = left;
                 Top = top;
@@ -581,6 +616,9 @@ namespace WheekKeys
                 if (values.Length > 13 && int.TryParse(values[13], out percent) && percent >= 0 && percent <= 100)
                     Opacity = percent / 100.0;
                 if (values.Length > 14) cursorTheme = CursorTheme.FromId(values[14]);
+                PetAccessories accessories;
+                PetAccessoryCode.TryParse(values.Length > 15 ? values[15] : null, out accessories);
+                scene.Accessories = accessories;
             }
             catch { PlaceAtDefaultPosition(); }
         }
@@ -598,7 +636,8 @@ namespace WheekKeys
                     // Preserve the old setting's slot so the following fields keep their positions.
                     bool.FalseString, keyCount.ToString(CultureInfo.InvariantCulture), clickCount.ToString(CultureInfo.InvariantCulture), nickname,
                     placement.IsDockedToTaskbar.ToString(), scene.Desk.Id, bool.FalseString,
-                    Math.Round(Opacity * 100).ToString(CultureInfo.InvariantCulture), cursorTheme.Id });
+                    Math.Round(Opacity * 100).ToString(CultureInfo.InvariantCulture), cursorTheme.Id,
+                    scene.Accessories.Encode(), SignText });
                 if (File.Exists(settingsPath)) File.Replace(pending, settingsPath, null);
                 else File.Move(pending, settingsPath);
                 settingsDirty = false;

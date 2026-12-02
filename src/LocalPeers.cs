@@ -22,6 +22,7 @@ namespace WheekKeys
         private long interactionSequence;
         private bool shareActivity = true;
         private bool sharePublicActivity;
+        public string SignText = "";
 
         internal struct PeerAction
         {
@@ -41,9 +42,11 @@ namespace WheekKeys
         internal sealed class Peer
         {
             public PetSkin Skin;
+            public PetAccessories Accessories;
             public long Keys, Clicks;
             public double Seen;
             public string Nickname = "";
+            public string SignText = "";
             public bool SupportsActivity, SharingActivity;
             internal bool HasAppearance;
             internal PetSkin NetworkSkin;
@@ -171,7 +174,7 @@ namespace WheekKeys
             nextActionSend = 0;
         }
 
-        public void Tick(double now, PetSkin skin, long keys, long clicks, string nickname)
+        public void Tick(double now, PetSkin skin, long keys, long clicks, string nickname, PetAccessories accessories)
         {
             if (room == null) return;
             TickRoom(now, string.IsNullOrEmpty(nickname) ? skin.Name : nickname);
@@ -194,12 +197,14 @@ namespace WheekKeys
                 string message = string.Format(CultureInfo.InvariantCulture, "WK1|{0}|{1}|{2}|{3}", session, skin.NetworkId, keys, clicks);
                 room.Publish(message);
                 room.Publish("WS1|" + session + "|" + skin.Id + "|" + (ShareActivity ? "1" : "0"));
+                room.Publish("WE1|" + session + "|" + accessories.Encode());
                 string normalized;
                 if (PetName.TryNormalize(nickname, out normalized) && normalized == nickname)
                 {
                     string nameMessage = "WN1|" + session + "|" + PetName.Encode(nickname);
                     room.Publish(nameMessage);
                 }
+                room.Publish("WB1|" + session + "|" + PetText.Encode(SignText));
                 nextSend = now + 5;
             }
             FlushActions(now);
@@ -244,11 +249,29 @@ namespace WheekKeys
 
         private void ReadPeer(string message, double now)
         {
+            if (message.StartsWith("WB1|", StringComparison.Ordinal))
+            {
+                if (message.Length > PetText.SignPacketLimit) return;
+                string[] parts = message.Split('|');
+                Peer existing;
+                string text;
+                if (parts.Length == 3 && parts[1] != session && peers.TryGetValue(parts[1], out existing) &&
+                    PetText.TryDecode(parts[2], PetText.SignLimit, out text)) existing.SignText = text;
+                return;
+            }
             if (message.Length > 128) return;
             string[] fields = message.Split('|');
             if (fields.Length == 5 && fields[0] == "WI1")
             {
                 ReadInteraction(fields, now);
+                return;
+            }
+            if (fields.Length == 3 && fields[0] == "WE1")
+            {
+                Peer existing;
+                PetAccessories accessories;
+                if (fields[1] != session && peers.TryGetValue(fields[1], out existing) &&
+                    PetAccessoryCode.TryParse(fields[2], out accessories)) existing.Accessories = accessories;
                 return;
             }
             if (fields.Length == 4 && (fields[0] == "WS1" || fields[0] == "WA1"))

@@ -277,6 +277,10 @@ final class RoomTransport {
         let parts = value.split(separator: "|", omittingEmptySubsequences: false)
         if parts.first == "WM2" { return bytes.count <= 560 }
         if parts.first == "WD2" { return bytes.count <= 150 }
+        if parts.first == "WB1" {
+            return bytes.count <= LocalPeers.signPacketLimit && parts.count == 3 && RoomMembership.validID(parts[1]) &&
+                LocalPeers.decodedText(parts[2], limit: LocalPeers.signLimit) != nil
+        }
         guard bytes.count <= 128 else { return false }
         if parts.first == "WJ2" { return bytes.count == 36 }
         if parts.count == 5 && parts[0] == "WK1" {
@@ -284,6 +288,9 @@ final class RoomTransport {
         }
         if parts.count == 4 && (parts[0] == "WS1" || parts[0] == "WA1") {
             return parts.dropFirst().allSatisfy { !$0.isEmpty }
+        }
+        if parts.count == 3 && parts[0] == "WE1" {
+            return RoomMembership.validID(parts[1]) && PetAccessories(code: String(parts[2])) != nil
         }
         guard bytes.count <= 125, parts.count == 3, parts[0] == "WN1",
               parts[1].utf8.count == 32,

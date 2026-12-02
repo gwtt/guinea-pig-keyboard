@@ -15,6 +15,7 @@ namespace WheekKeys
         private readonly Window owner;
         private readonly FrameworkElement viewport;
         private readonly Dictionary<string, FriendWindow> windows = new Dictionary<string, FriendWindow>();
+        private double lastSlotWidth, lastOwnerWidth;
         private bool disposed;
 
         public FriendDesktop(Window owner) : this(owner, null) { }
@@ -39,6 +40,8 @@ namespace WheekKeys
             { windows[id].Close(); windows.Remove(id); }
             if (network == null) return;
             bool visible = OwnerDisplaysPets;
+            bool added = false;
+            double slotWidth = 0;
             foreach (var pair in network.Members)
             {
                 FriendWindow view;
@@ -50,11 +53,20 @@ namespace WheekKeys
                     string id = pair.Key;
                     windows.Add(id, view = new FriendWindow(owner, viewport, slot,
                         delegate(string kind, double when) { return network.TrySendInteraction(id, kind, when); }));
+                    added = true;
                 }
                 view.SetPointerMode(clickThrough, altBypass);
                 view.Update(pair.Value, now, showLabels, visible);
+                slotWidth = Math.Max(slotWidth, view.Width);
+            }
+            bool arrange = added || slotWidth != lastSlotWidth || owner.Width != lastOwnerWidth;
+            foreach (FriendWindow view in windows.Values)
+            {
+                if (arrange) view.PlaceNear(owner, slotWidth);
                 view.SetOwnerVisible(visible);
             }
+            lastSlotWidth = slotWidth;
+            lastOwnerWidth = owner.Width;
         }
 
         internal void SetPointerMode(bool clickThrough, bool altBypass)
@@ -99,6 +111,8 @@ namespace WheekKeys
             private readonly Func<string, double, bool> send;
             private bool through, altHint, nextPoke = true;
             private double now;
+            private Point? automaticPosition;
+            public double Width { get { return window.Width; } }
             public readonly int Slot;
             public bool IsClosed { get; private set; }
 
@@ -111,7 +125,7 @@ namespace WheekKeys
                 scene.ShowKeyLabels = true;
                 box = new Viewbox { Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Bottom, Child = scene };
                 label = new TextBlock { Foreground = Brushes.White, Background = new SolidColorBrush(Color.FromArgb(190, 50, 38, 26)),
-                    FontSize = 12, Padding = new Thickness(8, 3, 8, 3), HorizontalAlignment = HorizontalAlignment.Center,
+                    FontSize = 12, Padding = new Thickness(8, 3, 8, 3), HorizontalAlignment = HorizontalAlignment.Left,
                     VerticalAlignment = VerticalAlignment.Top, TextTrimming = TextTrimming.CharacterEllipsis,
                     TextAlignment = TextAlignment.Center, RenderTransform = labelPosition };
                 Grid panel = new Grid { Children = { box, label } };
@@ -123,7 +137,6 @@ namespace WheekKeys
                 placement = new WindowPlacement(window, null, Interact);
                 scene.HeadPositionChanged += PositionLabel;
                 label.SizeChanged += delegate { PositionLabel(); };
-                MatchSize();
                 window.SourceInitialized += delegate { ApplyStyles(); };
                 window.Closed += delegate { IsClosed = true; };
                 window.MouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e)
@@ -134,7 +147,6 @@ namespace WheekKeys
                     pet.OpenSettings(new Drawing.Point((int)point.X, (int)point.Y));
                     e.Handled = true;
                 };
-                PlaceNear(owner, slot);
             }
 
             private bool Interact()
@@ -159,22 +171,35 @@ namespace WheekKeys
                 overlay.Show(kind == "feed" ? "送出一片草叶 ☘" : "轻轻戳了一下 ♡");
             }
 
-            private void PlaceNear(Window owner, int slot)
+            private bool AtAutomaticPosition()
             {
+                return !automaticPosition.HasValue || (Math.Abs(window.Left - automaticPosition.Value.X) < 1 &&
+                    Math.Abs(window.Top - automaticPosition.Value.Y) < 1);
+            }
+
+            public void PlaceNear(Window owner, double slotWidth)
+            {
+                if (!AtAutomaticPosition()) return;
                 Rect area = WindowPlacement.WorkArea(owner);
-                double step = window.Width + 12;
-                double left = owner.Left - step * (slot + 1), top = owner.Top - LabelHeadroom;
-                if (left < area.Left) left = owner.Left + step * (slot + 1);
-                if (left + window.Width > area.Right)
+                double step = slotWidth + 12;
+                int leftSlots = Math.Max(0, (int)((owner.Left - area.Left) / step));
+                double left = Slot < leftSlots ? owner.Left - step * (Slot + 1) :
+                    owner.Left + owner.Width + 12 + step * (Slot - leftSlots);
+                double top = owner.Top - LabelHeadroom;
+                if (left + slotWidth > area.Right)
                 {
                     int columns = Math.Max(1, (int)(area.Width / step));
-                    left = area.Left + (slot % columns) * step;
-                    top = owner.Top - (slot / columns + 1) * (window.Height + 10);
+                    int rightSlots = Math.Max(0, (int)((area.Right - owner.Left - owner.Width) / step));
+                    int index = Math.Max(0, Slot - leftSlots - rightSlots);
+                    left = area.Left + (index % columns) * step;
+                    double row = (index / columns + 1) * (window.Height + 10);
+                    top += top - row >= area.Top ? -row : row;
                 }
                 bool ignored;
                 Point position = WindowPlacement.Calculate(new Rect(left, top, window.Width, window.Height), area, area, false, false, out ignored);
                 window.Left = position.X;
                 window.Top = position.Y;
+                automaticPosition = position;
             }
 
             private void ApplyStyles()
@@ -201,6 +226,8 @@ namespace WheekKeys
             {
                 this.now = now;
                 scene.Skin = peer.Skin;
+                scene.SignText = peer.SignText;
+                scene.Accessories = peer.Accessories;
                 if (scene.ShowKeyLabels != showLabels) scene.ShowKeyLabels = showLabels;
                 MatchSize();
                 LocalPeers.PeerAction action;
@@ -221,22 +248,27 @@ namespace WheekKeys
             private void MatchSize()
             {
                 double width = viewport != null && viewport.ActualWidth > 0 ? viewport.ActualWidth : window.Owner.Width;
-                double height = viewport != null && viewport.ActualHeight > 0 ? viewport.ActualHeight : width * 308.0 / 400.0;
+                double height = viewport != null && viewport.ActualHeight > 0 ? viewport.ActualHeight : window.Owner.Height;
+                Viewbox ownerBox = viewport as Viewbox;
+                PixelPetScene ownerScene = ownerBox == null ? null : ownerBox.Child as PixelPetScene;
+                width *= scene.Width / (ownerScene == null ? PixelPetScene.SceneWidth : ownerScene.Width);
                 if (box.Width == width && box.Height == height) return;
                 box.Width = width;
                 box.Height = height;
+                bool automatic = automaticPosition.HasValue && AtAutomaticPosition();
                 placement.Resize(width, height + LabelHeadroom);
+                if (automatic) automaticPosition = new Point(window.Left, window.Top);
                 PositionLabel();
             }
 
             private void PositionLabel()
             {
-                double scale = Math.Min(box.Width / PixelPetScene.SceneWidth, box.Height / PixelPetScene.SceneHeight);
+                double scale = Math.Min(box.Width / scene.Width, box.Height / PixelPetScene.SceneHeight);
                 Point head = scene.HeadTop;
-                double x = (head.X - PixelPetScene.SceneWidth / 2) * scale;
-                double maxX = Math.Max(0, (box.Width - label.ActualWidth) / 2);
+                double left = (box.Width - scene.Width * scale) / 2;
+                label.MaxWidth = PixelPetScene.SceneWidth * scale;
                 double sceneTop = LabelHeadroom + (box.Height - PixelPetScene.SceneHeight * scale) / 2;
-                labelPosition.X = Math.Max(-maxX, Math.Min(maxX, x));
+                labelPosition.X = Math.Max(0, Math.Min(box.Width - label.ActualWidth, left + head.X * scale - label.ActualWidth / 2));
                 labelPosition.Y = Math.Max(0, sceneTop + head.Y * scale - label.ActualHeight - 4);
             }
 

@@ -14,7 +14,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" dist
 cp macos/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
-cp assets/avatar.png assets/pixel/{guinea-pig-*,mouth-*}.png assets/pixel/coats/*.png assets/pixel/doze.txt "$app/Contents/Resources/"
+cp assets/avatar.png assets/pixel/{guinea-pig-*,mouth-*,accessory-*}.png assets/pixel/coats/*.png assets/pixel/doze.txt "$app/Contents/Resources/"
 cp assets/qq-group.png "$app/Contents/Resources/"
 cp assets/pixel/paw.png "$app/Contents/Resources/"
 cp assets/pixel/mac-keyboard.png "$app/Contents/Resources/keyboard.png"

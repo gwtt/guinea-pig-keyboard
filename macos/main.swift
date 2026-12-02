@@ -114,12 +114,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         clickCount = min(UInt64(Int64.max), UInt64(defaults.string(forKey: "clickCount") ?? "0") ?? 0)
 
         let windowScale = scale > 0 ? scale : defaultPetScale
-        let size = NSSize(width: baseSize.width * windowScale, height: baseSize.height * windowScale)
+        let petSize = NSSize(width: baseSize.width * windowScale, height: baseSize.height * windowScale)
+        pet = PetView(frame: NSRect(origin: .zero, size: petSize))
+        peers.signText = LocalPeers.normalizedText(defaults.string(forKey: "signText") ?? "", limit: LocalPeers.signLimit) ?? ""
+        pet.signText = peers.signText
+        let size = pet.windowSize(forPetSize: petSize)
         let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var origin = NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
         if defaults.object(forKey: "windowX") != nil, defaults.object(forKey: "windowY") != nil {
             let saved = NSRect(x: defaults.double(forKey: "windowX"), y: defaults.double(forKey: "windowY"), width: size.width, height: size.height)
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved) }) { origin = saved.origin }
+            if let screen = NSScreen.screens.first(where: { $0.visibleFrame.intersects(saved) }) {
+                origin = saved.origin
+                origin.x = max(screen.visibleFrame.minX, min(origin.x, screen.visibleFrame.maxX - size.width))
+            }
         }
         window = PetPanel(contentRect: NSRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.isOpaque = false
@@ -131,11 +138,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         window.isMovableByWindowBackground = true
         updateWindowAppearance()
         window.delegate = self
-        pet = PetView(frame: NSRect(origin: .zero, size: size))
+        pet.frame.size = size
         pet.autoresizingMask = [.width, .height]
         pet.selectSkin(skinID)
         pet.showKeyLabels = showLabels
         pet.deskSkinID = deskSkin
+        pet.accessories = PetAccessories(code: defaults.string(forKey: "accessories")) ?? []
         pet.onOpenSettings = { [weak self] in self?.showSettings() }
         pet.onPetHead = { [weak self] in self?.pet.celebrate() }
         pet.onDropPack = { [weak self] in self?.installSkin(from: $0) }
@@ -156,8 +164,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         self.inputTimer = inputTimer
         RunLoop.main.add(inputTimer, forMode: .common)
         peers.payload = { [weak self] in
-            guard let self = self else { return (PetSkin.all[0].id, 0, 0) }
-            return (self.skinID, self.keyCount, self.clickCount)
+            guard let self = self else { return (PetSkin.all[0].id, 0, 0, []) }
+            return (self.skinID, self.keyCount, self.clickCount, self.pet.accessories)
         }
 
         peers.shareActivity = defaults.object(forKey: "shareActivity") as? Bool ?? true
@@ -263,15 +271,19 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func resize(to value: Double) {
         scale = min(1, max(0, value))
         defaults.set(scale, forKey: "scale")
-        if scale > 0 {
-            let oldFrame = window.frame
-            let size = NSSize(width: baseSize.width * scale, height: baseSize.height * scale)
-            window.setFrame(NSRect(x: oldFrame.maxX - size.width, y: oldFrame.minY, width: size.width, height: size.height), display: true)
-            savePosition()
-        }
+        resizeWindow(keepRightEdge: true)
         updateWindowAppearance()
         updateFriends()
         refreshSettings()
+    }
+    private func resizeWindow(keepRightEdge: Bool) {
+        guard scale > 0 else { return }
+        let frame = window.frame
+        let size = pet.windowSize(forPetSize: NSSize(width: baseSize.width * scale, height: baseSize.height * scale))
+        var x = keepRightEdge ? frame.maxX - size.width : frame.minX
+        if let area = window.screen?.visibleFrame { x = max(area.minX, min(x, area.maxX - size.width)) }
+        window.setFrame(NSRect(x: x, y: frame.minY, width: size.width, height: size.height), display: true)
+        savePosition()
     }
     private func updateWindowAppearance() {
         window.alphaValue = scale == 0 ? 0 : opacity
@@ -313,6 +325,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.deskSkin = value
                 self.defaults.set(value, forKey: "deskSkin")
                 self.pet.deskSkinID = value
+            }
+            created.onAccessoriesChange = { [weak self] value in
+                guard let self else { return }
+                self.pet.accessories = value
+                self.defaults.set(String(value.rawValue), forKey: "accessories")
+                self.peers.refreshState()
             }
             created.onCursorThemeChange = { [weak self] value in
                 guard let self else { return "" }
@@ -360,6 +378,15 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self.refreshSettings()
                 return true
             }
+            created.onSaveSign = { [weak self] text in
+                guard let self else { return }
+                self.peers.signText = text
+                self.defaults.set(text, forKey: "signText")
+                self.pet.signText = text
+                self.resizeWindow(keepRightEdge: false)
+                self.peers.refreshState()
+                self.updateFriends()
+            }
             created.onCreateRoom = { [weak self] isPublic in
                 guard let self = self else { return }
                 _ = self.peers.startRoom(RoomTransport.createCode(), hosting: true, isPublic: isPublic)
@@ -387,6 +414,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             settingsPopover = popover
         }
         guard let controller = settingsController else { return }
+        controller.setSignEditor(peers.signText)
         checkForUpdate()
         controller.setUpdateAvailable(updater.downloadURL != nil)
         refreshLoginAtStartup()
@@ -446,7 +474,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                                     roomCode: peers.roomCode, roomConnected: peers.roomConnected, nickname: nickname,
                                     shareActivity: peers.shareActivity, shareActivityAvailable: peers.shareActivityAvailable,
                                     roomPublic: peers.roomPublic)
-        settingsController?.refreshOptions(opacity: opacity, desk: deskSkin, cursor: cursorThemeID)
+        settingsController?.refreshOptions(opacity: opacity, desk: deskSkin, cursor: cursorThemeID, accessories: pet.accessories)
     }
     private func updateFriends() {
         guard let window = window else { return }

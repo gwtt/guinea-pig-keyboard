@@ -8,13 +8,17 @@ final class LocalPeers {
     }
 
     private static let anonymousKeyScan: UInt64 = 511
+    static let signLimit = 24
+    static let signPacketLimit = 37 + (signLimit * 4 + 2) / 3 * 4
 
     struct Peer {
         var skin: String
+        var accessories: PetAccessories = []
         var keys: UInt64
         var clicks: UInt64
         var seen: TimeInterval
         var nickname: String = ""
+        var signText = ""
         var supportsActivity = false
         var sharingActivity = false
         fileprivate var hasAppearance = false
@@ -60,8 +64,9 @@ final class LocalPeers {
     private var directory: RoomDirectory?
     private var timer: Timer?
     private var session = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-    var payload: (() -> (String, UInt64, UInt64))?
+    var payload: (() -> (String, UInt64, UInt64, PetAccessories))?
     var nickname: (() -> String)?
+    var signText = ""
     var onUpdate: (() -> Void)?
     private var sharePrivateActivity = true
     private var sharePublicActivity = false
@@ -195,6 +200,10 @@ final class LocalPeers {
     }
 
     static func normalizedNickname(_ input: String) -> String? {
+        normalizedText(input, limit: 16)
+    }
+
+    static func normalizedText(_ input: String, limit: Int) -> String? {
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         for scalar in value.unicodeScalars {
             let code = scalar.value
@@ -202,20 +211,25 @@ final class LocalPeers {
                 code == 0x061C || code == 0x200E || code == 0x200F ||
                 (0x202A...0x202E).contains(code) || (0x2066...0x2069).contains(code) { return nil }
         }
-        guard value.unicodeScalars.count <= 16, value.utf8.count <= 64 else { return nil }
+        guard value.unicodeScalars.count <= limit else { return nil }
         return value
     }
 
     static func decodedNickname(_ input: Substring) -> String? {
-        guard input.utf8.count <= 88, let data = Data(base64Encoded: String(input)),
+        decodedText(input, limit: 16)
+    }
+
+    static func decodedText(_ input: Substring, limit: Int) -> String? {
+        guard input.utf8.count <= (limit * 4 + 2) / 3 * 4, let data = Data(base64Encoded: String(input)),
               data.base64EncodedString() == input, let text = String(data: data, encoding: .utf8),
-              normalizedNickname(text) == text else { return nil }
+              normalizedText(text, limit: limit) == text else { return nil }
         return text
     }
 
     @discardableResult
     static func apply(bytes: [UInt8], ownID: String, now: TimeInterval, peers: inout [String: Peer]) -> Bool {
-        guard bytes.count <= 128, let message = String(bytes: bytes, encoding: .ascii) else { return false }
+        guard bytes.count <= signPacketLimit, let message = String(bytes: bytes, encoding: .ascii),
+              bytes.count <= 128 || message.hasPrefix("WB1|") else { return false }
         let fields = message.split(separator: "|", omittingEmptySubsequences: false)
         guard fields.count >= 2, fields[1] != ownID, validID(fields[1]) else { return false }
         let id = String(fields[1])
@@ -234,6 +248,12 @@ final class LocalPeers {
         case "WN1":
             guard fields.count == 3, let value = decodedNickname(fields[2]) else { return false }
             peer.nickname = value
+        case "WB1":
+            guard fields.count == 3, let value = decodedText(fields[2], limit: signLimit) else { return false }
+            peer.signText = value
+        case "WE1":
+            guard fields.count == 3, let selection = PetAccessories(code: String(fields[2])) else { return false }
+            peer.accessories = selection
         case "WS1":
             guard fields.count == 4, fields[3] == "0" || fields[3] == "1" else { return false }
             if let skin = PetSkin.find(String(fields[2])), !skin.isCustom {
@@ -266,10 +286,12 @@ final class LocalPeers {
     }
 
     private func statePackets() -> [String] {
-        guard let (skinID, keys, clicks) = payload?() else { return [] }
+        guard let (skinID, keys, clicks, accessories) = payload?() else { return [] }
         let skin = PetSkin.named(skinID)
         return ["WK1|\(session)|\(skin.networkID)|\(keys)|\(clicks)",
-                "WS1|\(session)|\(skin.appearanceNetworkID)|\(shareActivity ? "1" : "0")", nicknamePacket()]
+                "WS1|\(session)|\(skin.appearanceNetworkID)|\(shareActivity ? "1" : "0")",
+                "WE1|\(session)|\(accessories.rawValue)", nicknamePacket(),
+                "WB1|\(session)|\(Data(signText.utf8).base64EncodedString())"]
     }
 
     private func actionPacket(now: TimeInterval) -> String? {

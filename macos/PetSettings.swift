@@ -98,8 +98,10 @@ final class PetSettingsViewController: NSViewController {
     var onDeleteSkin: (() -> Void)?
     var onOpacityChange: ((Double) -> Void)?
     var onDeskSkinChange: ((String) -> Void)?
+    var onAccessoriesChange: ((PetAccessories) -> Void)?
     var onCursorThemeChange: ((String) -> String)?
     var onSaveNickname: ((String) -> Bool)?
+    var onSaveSign: ((String) -> Void)?
     var onScaleChange: ((Double) -> Void)?
     var onShowLabelsChange: ((Bool) -> Void)?
     var onClickThroughChange: ((Bool) -> Void)?
@@ -118,6 +120,8 @@ final class PetSettingsViewController: NSViewController {
     private var cursorButtons: [String: NSButton] = [:]
     private var activeSkinID: String?
     private var activeDeskID = "meadow"
+    private let sunglasses = NSButton(checkboxWithTitle: "墨镜", target: nil, action: nil)
+    private let headphones = NSButton(checkboxWithTitle: "耳机", target: nil, action: nil)
     private var activeCursorID = "system"
     private let cursorStatusLabel = NSTextField(wrappingLabelWithString: "仅修改当前用户指针，随时可切回「系统默认」")
     private lazy var removeSkinButton = controlButton("删除当前外观", action: #selector(deleteSkin))
@@ -132,6 +136,9 @@ final class PetSettingsViewController: NSViewController {
     private let clickThroughSwitch = NSButton(checkboxWithTitle: "鼠标穿透", target: nil, action: nil)
     private let loginSwitch = NSButton(checkboxWithTitle: "开机自启", target: nil, action: nil)
     private let loginMessage = NSTextField(labelWithString: "")
+    private let signInput = NSTextField()
+    private let signHint = NSTextField(labelWithString: "")
+    private let signInstructions = "最多 24 个字符，同房间好友可见。留空保存可收起。"
     private var loginRegistered = false
 
     private let shareSwitch = NSButton(checkboxWithTitle: "同步按键和鼠标动作", target: nil, action: nil)
@@ -277,7 +284,9 @@ final class PetSettingsViewController: NSViewController {
         appearanceScroll.hasVerticalScroller = true
         appearanceScroll.autohidesScrollers = true
         let deskCardHeight = 48 + CGFloat((PetView.deskSkins.count + 1) / 2) * 36
-        let cursorTop = 256 + deskCardHeight + 8
+        let accessoriesTop: CGFloat = 256
+        let deskTop = accessoriesTop + 70 + 8
+        let cursorTop = deskTop + deskCardHeight + 8
         let cursorCardHeight = 70 + CGFloat((CursorTheme.all.count + 1) / 2) * 34
         let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: cursorTop + cursorCardHeight + 4))
         appearanceScroll.documentView = appearanceDocument
@@ -299,8 +308,17 @@ final class PetSettingsViewController: NSViewController {
         add(skinScroll, x: 12, top: 68, width: 256, height: 166, to: skinCard)
         rebuildSkinButtons()
 
+        let accessoriesCard = cardView()
+        add(accessoriesCard, x: 0, top: accessoriesTop, width: 280, height: 70, to: appearanceDocument)
+        add(sectionLabel("饰品"), x: 12, top: 10, width: 120, height: 18, to: accessoriesCard)
+        for (index, button) in [sunglasses, headphones].enumerated() {
+            button.target = self
+            button.action = #selector(changeAccessories)
+            add(button, x: 12 + CGFloat(index) * 130, top: 33, width: 126, height: 26, to: accessoriesCard)
+        }
+
         let deskCard = cardView()
-        add(deskCard, x: 0, top: 256, width: 280, height: deskCardHeight, to: appearanceDocument)
+        add(deskCard, x: 0, top: deskTop, width: 280, height: deskCardHeight, to: appearanceDocument)
         let deskLabel = sectionLabel("键鼠皮肤")
         deskLabel.textColor = darkBrown
         add(deskLabel, x: 12, top: 10, width: 120, height: 18, to: deskCard)
@@ -343,8 +361,16 @@ final class PetSettingsViewController: NSViewController {
         add(cursorStatusLabel, x: 12, top: cursorCardHeight - 30, width: 256, height: 22, to: cursorCard)
         refreshCursorSelection()
 
+        let settingsScroll = NSScrollView()
+        settingsScroll.drawsBackground = false
+        settingsScroll.hasVerticalScroller = true
+        settingsScroll.autohidesScrollers = true
+        let settingsDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 406))
+        settingsScroll.documentView = settingsDocument
+        add(settingsScroll, x: 0, top: 0, width: 280, height: 352, to: settingsPage)
+
         let displayCard = cardView()
-        add(displayCard, x: 0, top: 4, width: 280, height: 132, to: settingsPage)
+        add(displayCard, x: 0, top: 4, width: 280, height: 132, to: settingsDocument)
         let displayLabel = sectionLabel("显示")
         displayLabel.textColor = darkBrown
         add(displayLabel, x: 12, top: 10, width: 120, height: 18, to: displayCard)
@@ -363,8 +389,24 @@ final class PetSettingsViewController: NSViewController {
         opacitySlider.target = self; opacitySlider.action = #selector(changeOpacity(_:))
         add(opacitySlider, x: 12, top: 102, width: 256, height: 20, to: displayCard)
 
+        let signCard = cardView()
+        add(signCard, x: 0, top: 144, width: 280, height: 90, to: settingsDocument)
+        add(sectionLabel("霓虹牌"), x: 12, top: 8, width: 120, height: 18, to: signCard)
+        signInput.setAccessibilityLabel("霓虹牌文字")
+        signInput.cell?.usesSingleLineMode = true
+        signInput.target = self
+        signInput.action = #selector(saveSign)
+        add(signInput, x: 12, top: 32, width: 193, height: 24, to: signCard)
+        let save = controlButton("保存", action: #selector(saveSign))
+        save.font = .systemFont(ofSize: 12, weight: .medium)
+        add(save, x: 211, top: 30, width: 57, height: 28, to: signCard)
+        signHint.font = .systemFont(ofSize: 10)
+        signHint.textColor = mutedBrown
+        signHint.stringValue = signInstructions
+        add(signHint, x: 12, top: 62, width: 256, height: 18, to: signCard)
+
         let behaviorCard = cardView()
-        add(behaviorCard, x: 0, top: 146, width: 280, height: 160, to: settingsPage)
+        add(behaviorCard, x: 0, top: 242, width: 280, height: 160, to: settingsDocument)
         let behaviorLabel = sectionLabel("交互与系统")
         behaviorLabel.textColor = darkBrown
         add(behaviorLabel, x: 12, top: 10, width: 120, height: 18, to: behaviorCard)
@@ -483,6 +525,24 @@ final class PetSettingsViewController: NSViewController {
         updateButton.isHidden = !available
     }
 
+    func setSignEditor(_ text: String) {
+        signInput.stringValue = text
+        signHint.stringValue = signInstructions
+        signHint.textColor = mutedBrown
+    }
+
+    @objc private func saveSign() {
+        guard let text = LocalPeers.normalizedText(signInput.stringValue, limit: LocalPeers.signLimit) else {
+            signHint.stringValue = "请输入一行文字，最多 24 个字符。"
+            signHint.textColor = .systemRed
+            return
+        }
+        onSaveSign?(text)
+        signInput.stringValue = text
+        signHint.stringValue = text.isEmpty ? "已收起牌子。" : "已保存，同房间好友可见。"
+        signHint.textColor = mutedBrown
+    }
+
     @objc private func downloadUpdate() { onDownloadUpdate?() }
 
     func refresh(skinID: String, scale: Double, showLabels: Bool, clickThrough: Bool,
@@ -557,11 +617,13 @@ final class PetSettingsViewController: NSViewController {
         }
     }
 
-    func refreshOptions(opacity: Double, desk: String, cursor: String = "system") {
+    func refreshOptions(opacity: Double, desk: String, cursor: String = "system", accessories: PetAccessories = []) {
         opacitySlider.doubleValue = opacity
         opacityValue.stringValue = "\(Int((opacity * 100).rounded()))%"
         activeDeskID = desk
         activeCursorID = cursor
+        sunglasses.state = accessories.contains(.sunglasses) ? .on : .off
+        headphones.state = accessories.contains(.headphones) ? .on : .off
         refreshDeskSelection()
         refreshCursorSelection()
     }
@@ -640,6 +702,12 @@ final class PetSettingsViewController: NSViewController {
         activeDeskID = id
         refreshDeskSelection()
         onDeskSkinChange?(id)
+    }
+    @objc private func changeAccessories() {
+        var selection: PetAccessories = []
+        if sunglasses.state == .on { selection.insert(.sunglasses) }
+        if headphones.state == .on { selection.insert(.headphones) }
+        onAccessoriesChange?(selection)
     }
     @objc private func selectCursor(_ sender: NSButton) {
         guard let id = sender.identifier?.rawValue else { return }

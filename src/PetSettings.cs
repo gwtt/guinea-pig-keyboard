@@ -149,6 +149,7 @@ namespace WheekKeys
         {
             StackPanel content = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
             content.Children.Add(BuildSkinsCard());
+            content.Children.Add(BuildAccessoriesCard());
             content.Children.Add(BuildDeskSkinsCard());
             content.Children.Add(BuildCursorThemesCard());
             return new ScrollViewer
@@ -168,6 +169,7 @@ namespace WheekKeys
             displayRows.Children.Add(Divider());
             displayRows.Children.Add(SliderRow("透明度", "pet-opacity", owner.Opacity * 100, owner.SetOpacityPercent));
             content.Children.Add(Card("显示", displayRows));
+            content.Children.Add(BuildSignCard());
 
             StackPanel behaviorRows = new StackPanel();
             ToggleButton labels = MakeSwitch(owner.LabelsVisible, delegate(bool value) { owner.SetLabels(value); });
@@ -198,6 +200,34 @@ namespace WheekKeys
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
             };
+        }
+
+        private Border BuildSignCard()
+        {
+            var input = new TextBox { Text = owner.SignText, Padding = new Thickness(5, 3, 5, 3), VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(input, "霓虹牌文字");
+            var hint = Label(10.5, Muted);
+            hint.Text = "最多 24 个字符，同房间好友可见。留空保存可收起。";
+            hint.TextWrapping = TextWrapping.Wrap;
+            hint.Margin = new Thickness(0, 4, 0, 0);
+            Action save = delegate {
+                string error;
+                bool saved = owner.TrySetSignText(input.Text, out error);
+                if (saved) input.Text = owner.SignText;
+                hint.Text = saved ? (input.Text.Length == 0 ? "已收起牌子。" : "已保存，同房间好友可见。") : error;
+                hint.Foreground = saved ? Muted : Danger;
+            };
+            input.KeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key == Key.Enter) { save(); e.Handled = true; }
+            };
+            Button button = ActionButton("保存", SageSoft, save);
+            AutomationProperties.SetAutomationId(button, "save-neon-sign");
+            button.Margin = new Thickness(6, 0, 0, 0);
+            DockPanel.SetDock(button, Dock.Right);
+            var row = new DockPanel { Children = { button, input } };
+            Border card = Card("霓虹牌", new StackPanel { Children = { row, hint } });
+            card.Margin = new Thickness(0, 9, 0, 0);
+            return card;
         }
 
         private Border BuildTabs(UIElement appearancePage, UIElement preferencesPage, UIElement roomPage, UIElement groupPage)
@@ -427,6 +457,25 @@ namespace WheekKeys
             body.Children.Add(importStatus);
             RefreshSkinButtons();
             return CardFrame(body);
+        }
+
+        private Border BuildAccessoriesCard()
+        {
+            StackPanel rows = new StackPanel();
+            rows.Children.Add(AccessoryRow("墨镜", "sunglasses", PetAccessories.Sunglasses));
+            rows.Children.Add(Divider());
+            rows.Children.Add(AccessoryRow("耳机", "headphones", PetAccessories.Headphones));
+            Border card = Card("饰品", rows);
+            card.Margin = new Thickness(0, 9, 0, 0);
+            return card;
+        }
+
+        private Grid AccessoryRow(string label, string id, PetAccessories accessory)
+        {
+            ToggleButton toggle = MakeSwitch((owner.Accessories & accessory) != 0,
+                delegate(bool wear) { owner.SetAccessory(accessory, wear); });
+            AutomationProperties.SetAutomationId(toggle, "accessory-" + id);
+            return BuildToggleRow(label, toggle);
         }
 
         private Border BuildDeskSkinsCard()
