@@ -567,11 +567,14 @@ import AppKit
         print("Rendered \(skin.id)")
     }
     view.selectSkin("pixel-californian")
-    for kind in ["keyboard", "mouse"] {
-        precondition(Bundle.main.url(forResource: "mac-\(kind)-californian", withExtension: "png") != nil)
-    }
     var deskFrames = Set<Data>()
     for desk in ["peach", "mocha", "californian", "meadow"] {
+        let suffix = desk == "meadow" ? "" : "-" + desk
+        for (kind, width, height) in [("keyboard", 366, 200), ("mouse", 34, 48)] {
+            let file = kind + suffix + ".png"
+            let art = NSImage(contentsOf: root.appendingPathComponent(file))?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            precondition(art?.width == width && art?.height == height, "键鼠图集尺寸错误：" + file)
+        }
         view.deskSkinID = desk
         let frame = snapshot()
         precondition(deskFrames.insert(frame).inserted, "键鼠主题没有改变画面：" + desk)

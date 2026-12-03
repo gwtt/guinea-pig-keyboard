@@ -3,25 +3,29 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Windows;
 
 namespace WheekKeys
 {
     internal static class KeyboardArt
     {
-        private sealed class Key
+        internal sealed class Key
         {
-            public int Scan;
-            public string Text;
-            public bool Right;
-            public Key(int scan, string text, bool right)
+            public readonly int Scan, LabelX;
+            public readonly string Text;
+            public readonly bool Right;
+            public readonly Int32Rect Pixels;
+            public Key(int scan, string text, bool right, Int32Rect pixels, int labelX)
             {
                 Scan = scan;
                 Text = text;
                 Right = right;
+                Pixels = pixels;
+                LabelX = labelX;
             }
         }
 
-        private static readonly Key[] Keys = CreateKeys();
+        internal static readonly Key[] Keys = CreateKeys();
         private static readonly Dictionary<int, Key> Lookup = IndexKeys();
 
         private static Key[] CreateKeys()
@@ -40,7 +44,7 @@ namespace WheekKeys
                     string trimmed = line.Trim();
                     if (trimmed.Length == 0 || trimmed.StartsWith("#", StringComparison.Ordinal)) continue;
                     string[] fields = trimmed.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
-                    if (fields.Length != 7) throw new InvalidDataException("keyboard-layout.txt 第 " + lineNumber + " 行列数无效。");
+                    if (fields.Length != 8) throw new InvalidDataException("keyboard-layout.txt 第 " + lineNumber + " 行列数无效。");
                     try
                     {
                         int scan = int.Parse(fields[0], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture);
@@ -48,7 +52,11 @@ namespace WheekKeys
                         if (fields[3] == "R") right = true;
                         else if (fields[3] == "L") right = false;
                         else throw new FormatException("手别必须是 L 或 R。");
-                        keys.Add(new Key(scan, fields[2], right));
+                        int x = int.Parse(fields[4], CultureInfo.InvariantCulture);
+                        int y = int.Parse(fields[5], CultureInfo.InvariantCulture);
+                        int width = int.Parse(fields[6], CultureInfo.InvariantCulture);
+                        int labelX = int.Parse(fields[7], CultureInfo.InvariantCulture);
+                        keys.Add(new Key(scan, fields[2], right, new Int32Rect(x, y, width, 15), labelX));
                     }
                     catch (Exception ex)
                     {

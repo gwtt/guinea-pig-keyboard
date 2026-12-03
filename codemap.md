@@ -28,7 +28,8 @@ Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算�
 
 ## 键鼠皮肤与系统指针
 
-- 改桌宠画面里的键盘和鼠标，Windows 看 `DeskSkin.All`，macOS 看 `PetView.deskSkins` 和 `themedImage`。Mac 优先取原生主题图，也支持从参考图换色。确认主题素材进入两端产物。[DeskSkin.cs](src/DeskSkin.cs) · [PetView.swift](macos/PetView.swift) · [Windows 资源嵌入](build.ps1) · [Mac 资源复制](macos/build.sh)
+- 两端共用四套横向键盘和直放鼠标。键盘图集上半张是静止帧，下半张按共享键位裁出按下效果。鼠标使用同一张图，朝向小猪，按下时在对应按钮绘制主题色高亮。[Windows 主题](src/DeskSkin.cs) · [Windows 键帽绘制](src/PixelKeyboardArt.cs) · [Windows 鼠标绘制](src/PixelPetScene.cs) · [Mac 绘制](macos/PetView.swift)
+- 两端的回归会逐文件对照打包资源和仓库原图，覆盖宠物、键鼠、饰品、指针 PNG 和共享帧表。[Windows 资源校验](tools/test-pixel-skins.ps1) · [Mac 安装包校验](macos/test-package.sh)
 - 改系统指针，看 `CursorTheme` 中的主题 ID、指针角色和热点，再对照资源目录。Windows 同时打包 PNG 和 ANI，Mac 打包 PNG。验证切换和恢复时覆盖横向、纵向和两个对角线缩放指针。[Windows 指针](src/CursorTheme.cs) · [Mac 指针](macos/CursorTheme.swift) · [指针素材](assets/cursors)
 
 ## 联机房间、好友与告示牌

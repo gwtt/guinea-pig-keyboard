@@ -23,7 +23,6 @@ try {
     $arguments += '/resource:assets/pixel/doze.txt,doze.txt'
     $arguments += '/resource:assets/keyboard-layout.txt,keyboard-layout.txt'
     foreach ($asset in Get-ChildItem -LiteralPath 'assets/pixel' -Filter '*.png' -File) {
-        if ($asset.Name.StartsWith('mac-')) { continue }
         $arguments += "/resource:assets/pixel/$($asset.Name),pixel-$($asset.Name)"
     }
     foreach ($asset in Get-ChildItem -LiteralPath 'assets/pixel/coats' -Filter '*.png' -File) {

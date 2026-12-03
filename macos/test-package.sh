@@ -20,6 +20,18 @@ exe="$app/Contents/MacOS/WheekKeys"
 test -x "$exe"
 lipo "$exe" -verify_arch arm64 x86_64
 codesign --verify --deep --strict --verbose=2 "$app"
+assets="$(dirname "$0")/../assets"
+resources="$app/Contents/Resources"
+for source in "$assets"/{avatar.png,qq-group.png,keyboard-layout.txt} "$assets"/pixel/{*.png,doze.txt,coats/*.png}; do
+  cmp "$source" "$resources/${source##*/}"
+done
+for source in "$assets"/drawn/*.png; do
+  cmp "$source" "$resources/drawn-${source##*/}"
+done
+for source in "$assets"/cursors/*/*.png; do
+  theme="${source%/*}"
+  cmp "$source" "$resources/cursor-${theme##*/}-${source##*/}"
+done
 "$exe" --smoke-test macos-frame.png --peer-cases "$(dirname "$0")/../tools/fixtures/room-peer-cases.txt"
 "$exe" >"$work/startup.log" 2>&1 &
 pid=$!

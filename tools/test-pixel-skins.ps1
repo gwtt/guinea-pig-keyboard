@@ -4,6 +4,30 @@ $ErrorActionPreference = 'Stop'
 if (-not $Executable) { $Executable = Join-Path $PSScriptRoot '../dist/WheekKeys.exe' }
 if (-not (Test-Path -LiteralPath $Executable)) { throw 'Run build.ps1 before testing pixel skins.' }
 $Executable = (Resolve-Path -LiteralPath $Executable).Path
+$assetRoot = Join-Path $PSScriptRoot '../assets'
+$package = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($Executable))
+function Assert-EmbeddedAsset($file, $resourceName) {
+    $stream = $package.GetManifestResourceStream($resourceName)
+    if ($null -eq $stream) { throw "Missing packaged artwork: $resourceName" }
+    try {
+        if ((Get-FileHash -LiteralPath $file).Hash -ne (Get-FileHash -InputStream $stream).Hash) {
+            throw "Packaged artwork differs from shared source: $resourceName"
+        }
+    } finally { $stream.Dispose() }
+}
+foreach ($file in 'avatar.png', 'qq-group.png', 'keyboard-layout.txt', 'pixel/doze.txt') {
+    Assert-EmbeddedAsset (Join-Path $assetRoot $file) ([IO.Path]::GetFileName($file))
+}
+$prefixes = @{ 'pixel' = 'pixel-'; 'pixel/coats' = 'coat-'; 'drawn' = 'drawn-' }
+foreach ($dir in $prefixes.Keys) {
+    foreach ($asset in Get-ChildItem -LiteralPath (Join-Path $assetRoot $dir) -Filter '*.png' -File) {
+        Assert-EmbeddedAsset $asset.FullName ($prefixes[$dir] + $asset.Name)
+    }
+}
+foreach ($asset in Get-ChildItem -LiteralPath (Join-Path $assetRoot 'cursors') -Filter '*.png' -File -Recurse) {
+    Assert-EmbeddedAsset $asset.FullName ('cursor-' + $asset.Directory.Name + '-' + $asset.Name)
+}
+Write-Output 'PASS: packaged artwork and keyboard layout match the shared source files'
 $frameworkDir = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 if (-not (Test-Path -LiteralPath (Join-Path $frameworkDir 'csc.exe'))) {
     $frameworkDir = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319'

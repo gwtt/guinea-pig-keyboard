@@ -1,10 +1,13 @@
 import AppKit
 
 final class PetView: NSView {
-    static let deskSkins: [(id: String, name: String)] = [
-        ("meadow", "牧草奶酪"), ("peach", "蜜桃奶盖"), ("mocha", "可可黑金"), ("californian", "白加州"),
-    ]
     private static let californianAccent = NSColor(calibratedRed: 215/255, green: 167/255, blue: 151/255, alpha: 1)
+    static let deskSkins: [(id: String, name: String, mouseGlow: NSColor)] = [
+        ("meadow", "牧草奶酪", NSColor(srgbRed: 241/255, green: 180/255, blue: 151/255, alpha: 1)),
+        ("peach", "蜜桃奶盖", NSColor(srgbRed: 244/255, green: 140/255, blue: 164/255, alpha: 1)),
+        ("mocha", "可可黑金", NSColor(srgbRed: 224/255, green: 166/255, blue: 75/255, alpha: 1)),
+        ("californian", "白加州", californianAccent),
+    ]
     private static let settleTime: TimeInterval = 0.285
     private static let bubbleTime: TimeInterval = 0.395
     private static let bubbleFontSize: CGFloat = 16
@@ -98,7 +101,7 @@ final class PetView: NSView {
         let code: UInt16
         let label: String
         let center: CGPoint
-        let width: CGFloat
+        let bounds: CGRect
         let right: Bool
     }
     private final class Stroke {
@@ -136,11 +139,18 @@ final class PetView: NSView {
             return p
         }
     }
-    private static let keyboardBounds = CGRect(x: 86, y: 197, width: 279.84, height: 86.24)
+    private static let keyboardBounds = CGRect(x: 64, y: 199, width: 318, height: 88)
     private static func makeKeys() -> [Key] {
         guard let url = Bundle.main.resourceURL?.appendingPathComponent("keyboard-layout.txt") else {
             fatalError("缺少 keyboard-layout.txt 资源。")
         }
+        guard let artwork = Bundle.main.url(forResource: "keyboard", withExtension: "png"),
+              let atlas = NSImage(contentsOf: artwork)?.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              atlas.width > 0, atlas.height >= 2, atlas.height.isMultiple(of: 2) else {
+            fatalError("无法读取键盘双帧图集。")
+        }
+        let frameHeight = atlas.height / 2
+        let sx = keyboardBounds.width / CGFloat(atlas.width), sy = keyboardBounds.height / CGFloat(frameHeight)
         let contents: String
         do { contents = try String(contentsOf: url, encoding: .utf8).replacingOccurrences(of: "\u{feff}", with: "") }
         catch { fatalError("无法读取 keyboard-layout.txt：\(error)") }
@@ -149,17 +159,20 @@ final class PetView: NSView {
             let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty || trimmed.hasPrefix("#") { continue }
             let fields = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
-            guard fields.count == 7,
+            guard fields.count == 8,
                   let code = UInt16(fields[1]),
                   fields[3] == "L" || fields[3] == "R",
-                  let x = Double(fields[4]), let y = Double(fields[5]), let width = Double(fields[6]),
-                  width > 0, x.isFinite, y.isFinite, width.isFinite else {
+                  let x = Int(fields[4]), let y = Int(fields[5]), let width = Int(fields[6]), let labelX = Int(fields[7]),
+                  x >= 0, y >= 0, width > 0, width <= atlas.width - x, y <= frameHeight - 15,
+                  labelX >= x, labelX < x + width else {
                 fatalError("keyboard-layout.txt 第 \(index + 1) 行格式无效。")
             }
             let label = fields[2] == "Win" ? "⌘" : fields[2] == "Alt" ? "Option" : fields[2]
+            let bounds = CGRect(x: keyboardBounds.minX + CGFloat(x) * sx, y: keyboardBounds.minY + CGFloat(y) * sy,
+                                width: CGFloat(width) * sx, height: 15 * sy)
             result.append(Key(code: code, label: label,
-                              center: CGPoint(x: CGFloat(x), y: CGFloat(y)),
-                              width: CGFloat(width), right: fields[3] == "R"))
+                              center: CGPoint(x: keyboardBounds.minX + (CGFloat(labelX) + 0.5) * sx, y: bounds.midY),
+                              bounds: bounds, right: fields[3] == "R"))
         }
         guard !result.isEmpty else { fatalError("keyboard-layout.txt 中没有键位数据。") }
         return result
@@ -185,7 +198,6 @@ final class PetView: NSView {
     private let rearRight = Stroke(CGPoint(x: 233, y: 210))
     private var skin = PetSkin.all[0]
     private var images: [String: CGImage] = [:]
-    private var mouseFrames: [String: [CGImage]] = [:]
     private var timer: Timer?
     private var blinkTimer: Timer?
     private var blinkStarted: TimeInterval?
@@ -203,8 +215,8 @@ final class PetView: NSView {
     private var lastClick: TimeInterval = -.infinity
     private var lastScroll: TimeInterval = -.infinity
     private var scrollDirection: CGFloat = 0
-    private var mousePosition = CGPoint(x: 74, y: 234)
-    private var mouseDestination = CGPoint(x: 74, y: 234)
+    private var mousePosition = CGPoint(x: 31, y: 243)
+    private var mouseDestination = CGPoint(x: 31, y: 243)
     private var mouseGrip: CGFloat = 0
     private var rightButton = false
     var showKeyLabels = true { didSet { needsDisplay = true } }
@@ -360,8 +372,10 @@ final class PetView: NSView {
     }
     func moveMouse(dx: Double, dy: Double) {
         guard dx.isFinite, dy.isFinite, dx != 0 || dy != 0 else { return }
-        mouseDestination.x = max(65, min(82, mouseDestination.x + dx * 0.055))
-        mouseDestination.y = max(226, min(240, mouseDestination.y + dy * 0.055))
+        let drawn = skin.usesDrawnArt
+        let gain = drawn ? 0.055 : 0.12
+        mouseDestination.x = max(drawn ? 22 : 10, min(drawn ? 39 : 46, mouseDestination.x + dx * gain))
+        mouseDestination.y = max(drawn ? 235 : 210, min(drawn ? 249 : 270, mouseDestination.y + dy * gain))
         let now = ProcessInfo.processInfo.systemUptime
         noteInput(now)
         lastMouseUse = now
@@ -475,18 +489,19 @@ final class PetView: NSView {
         let rearReach = skin.usesDrawnArt ? max(rearLP.y - rearLeft.rest.y, rearRP.y - rearRight.rest.y) : 0
         let reachY = max(0, max(max(lp.y - left.rest.y, rp.y - right.rest.y), rearReach))
         let dip = (skin.usesDrawnArt ? min(55, reachY * 0.95) : min(19, reachY * 0.42)) * (1 - grip)
-            + ((skin.usesDrawnArt ? 30 : 12) + (mousePosition.y - 226) * 0.45) * grip
+            + ((skin.usesDrawnArt ? 30 : 12) + (mousePosition.y - 235) * 0.45) * grip
         lp.x += lean * left.restWeight(now)
         lp.y += dip * 0.68 * left.restWeight(now)
         rp.x += lean * right.restWeight(now)
         rp.y += dip * 0.68 * right.restWeight(now)
 
-        let brace = CGPoint(x: 153, y: 227)
+        let brace = CGPoint(x: mousePosition.x + 79, y: mousePosition.y - 7)
         rp = mix(rp, brace, grip * right.restWeight(now))
         let press = contact(now - lastClick)
         let scroll = CGFloat(max(0, 1 - (now - lastScroll) / 0.245))
-        let mouseTip = CGPoint(x: mousePosition.x + 5.5 + (rightButton ? -11 : -1) * press,
-                               y: mousePosition.y + 2.5 + (rightButton ? -1 : 3.2) * press - 11 * scrollDirection * scroll)
+        let palm = CGPoint(x: mousePosition.x + 3, y: mousePosition.y - 2)
+        var mouseTip = mix(palm, mouseButtonPoint, press)
+        mouseTip.y -= 11 * scrollDirection * scroll
         lp = mix(lp, mouseTip, grip)
         lp.y -= sin(grip * .pi) * 5
         let nod = CGFloat((doze?.nod ?? 0) * 2)
@@ -509,13 +524,13 @@ final class PetView: NSView {
         if let key = Self.keyLookup[code] { return key }
         if let (alias, label) = Self.aliases[code], let key = Self.keyLookup[alias] {
             return Key(code: code, label: label,
-                       center: key.center, width: key.width, right: true)
+                       center: key.center, bounds: key.bounds, right: true)
         }
         let isRight = [123, 124, 125, 126, 115, 119, 116, 121, 117, 76].contains(Int(code))
             || (65...92).contains(Int(code))
         let fallback = Self.keyLookup[isRight ? 38 : 3]!
         return Key(code: code, label: Self.extraLabels[code] ?? "", center: fallback.center,
-                   width: fallback.width, right: isRight)
+                   bounds: fallback.bounds, right: isRight)
     }
     private func image(_ name: String) -> CGImage? {
         if let cached = images[name] { return cached }
@@ -534,60 +549,45 @@ final class PetView: NSView {
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: rect.width, height: rect.height))
         ctx.restoreGState()
     }
-    private func mouseImage(_ frame: Int) -> CGImage? {
-        let name = deskSkinID == "meadow" ? "mouse.png" : "mouse-\(deskSkinID).png"
-        if mouseFrames[name] == nil {
-            guard let atlas = deskSkinID == "meadow" ? image("mouse.png") : themedImage("mouse", deskSkinID), atlas.width % 3 == 0 else { return nil }
-            let width = atlas.width / 3
-            var frames: [CGImage] = []
-            for index in 0..<3 {
-                guard let cropped = atlas.cropping(to: CGRect(x: index * width, y: 0,
-                                                               width: width, height: atlas.height)) else { return nil }
-                frames.append(cropped)
-            }
-            mouseFrames[name] = frames
-        }
-        guard let frames = mouseFrames[name], frames.indices.contains(frame) else { return nil }
-        return frames[frame]
+    private func deskImage(_ kind: String) -> CGImage? {
+        image(deskSkinID == "meadow" ? "\(kind).png" : "\(kind)-\(deskSkinID).png")
     }
-    private func themedImage(_ kind: String, _ theme: String) -> CGImage? {
-        let cacheKey = "mac-\(kind)-\(theme)"
-        if let cached = images[cacheKey] { return cached }
-        if let native = image(cacheKey + ".png") { return native }
-        guard let original = image(kind + ".png"), let reference = image("reference-" + kind + ".png"),
-              let target = image(kind + "-" + theme + ".png"),
-              reference.width == target.width, reference.height == target.height,
-              let source = EditableRGBABitmap(reference), let themed = EditableRGBABitmap(target),
-              let output = EditableRGBABitmap(original) else { return nil }
-        var counts: [[Int]: [[Int]: Int]] = [:]
-        for y in 0..<source.height { for x in 0..<source.width {
-            if let from = source.rgb(atX: x, y: y), let to = themed.rgb(atX: x, y: y) {
-                counts[from, default: [:]][to, default: 0] += 1
-            }
-        } }
-        var palette: [[Int]: [Int]] = [:]
-        for (from, choices) in counts { palette[from] = choices.max { $0.value < $1.value }?.key }
-        guard !palette.isEmpty else { return nil }
-        let sourcePalette = palette.keys.sorted { $0.lexicographicallyPrecedes($1) }
-        func distance(_ a: [Int], _ b: [Int]) -> Int {
-            let r = a[0] - b[0], g = a[1] - b[1], blue = a[2] - b[2]
-            return r * r + g * g + blue * blue
-        }
-        for y in 0..<output.height { for x in 0..<output.width {
-            guard let from = output.rgb(atX: x, y: y) else { continue }
-            if palette[from] == nil, let nearest = sourcePalette.min(by: { distance($0, from) < distance($1, from) }) {
-                palette[from] = palette[nearest]
-            }
-            guard let to = palette[from] else { continue }
-            output.setRGB(to, atX: x, y: y)
-        } }
-        guard let result = output.cgImage else { return nil }
-        images[cacheKey] = result
-        return result
+
+    private var mouseButtonPoint: CGPoint {
+        CGPoint(x: mousePosition.x + (rightButton ? -6 : 6), y: mousePosition.y + 11)
     }
-    private func drawKeyboard(_ ctx: CGContext) {
-        guard let artwork = deskSkinID == "meadow" ? image("keyboard.png") : themedImage("keyboard", deskSkinID) else { return }
-        drawImage(artwork, Self.keyboardBounds, ctx)
+
+    private func drawMouse(_ ctx: CGContext, press: CGFloat) {
+        guard let mouse = deskImage("mouse") else { return }
+        let down = press.rounded()
+        ctx.saveGState()
+        ctx.translateBy(x: mousePosition.x.rounded(), y: mousePosition.y.rounded())
+        ctx.scaleBy(x: -1, y: -1)
+        drawImage(mouse, CGRect(x: -17, y: -24 + down, width: 34, height: 48 - down), ctx)
+        ctx.restoreGState()
+        if press > 0, let theme = Self.deskSkins.first(where: { $0.id == deskSkinID }) {
+            let button = mouseButtonPoint
+            ctx.saveGState()
+            ctx.setAlpha(press * 0.38)
+            ctx.setFillColor(theme.mouseGlow.cgColor)
+            ctx.fillEllipse(in: CGRect(x: button.x - 4.5, y: button.y - 6.2, width: 9, height: 12.4))
+            ctx.restoreGState()
+        }
+    }
+    private func drawKeyboard(_ ctx: CGContext, at now: TimeInterval) {
+        guard let atlas = deskImage("keyboard") else { return }
+        let bounds = Self.keyboardBounds
+        let frames = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height * 2)
+        ctx.saveGState()
+        ctx.clip(to: bounds)
+        drawImage(atlas, frames, ctx)
+        for hand in [left, right, rearLeft, rearRight] where hand.active && contact(now - hand.started) > 0.25 {
+            ctx.saveGState()
+            ctx.clip(to: keyInfo(hand.code).bounds)
+            drawImage(atlas, frames.offsetBy(dx: 0, dy: -bounds.height), ctx)
+            ctx.restoreGState()
+        }
+        ctx.restoreGState()
     }
     private func drawAccessories(in body: CGRect, _ ctx: CGContext) {
         guard !accessories.isEmpty else { return }
@@ -624,8 +624,7 @@ final class PetView: NSView {
         let pose = currentPose(now)
         let l = left.active ? contact(now - left.started) : 0
         let r = right.active ? contact(now - right.started) : 0
-        let press = contact(now - lastClick) * smooth(mouseGrip)
-        let mouseFrame = press > 0.32 ? (rightButton ? 2 : 1) : 0
+        let press = contact(now - lastClick)
         let awakeEyes = blinkStarted.flatMap { Self.blinkFrame(elapsed: now - $0) } ?? (max(l, r) > 0.45 ? 10 : gazeFrame)
         let eyeFrame = now < panicUntil ? 0 : (doze.map { $0.eyes == 2 ? 11 : 10 } ?? awakeEyes)
         let mouth = doze?.mouth ?? (now - mouthStarted < 0.145 ? 1 : 0)
@@ -702,7 +701,7 @@ final class PetView: NSView {
                 withAttributes: [.font: NSFont.boldSystemFont(ofSize: 20), .foregroundColor: NSColor.systemOrange])
         }
         ctx.restoreGState()
-        drawDeskAndPaws(pose, l: l, r: r, mouseFrame: mouseFrame, offset: motion, angle: pop.angle, ctx)
+        drawDeskAndPaws(pose, at: now, mousePress: press, offset: motion, angle: pop.angle, ctx)
         if showKeyLabels {
             drawBubble(left, now, false, bodyRect, scale, ctx)
             drawBubble(right, now, true, bodyRect, scale, ctx)
@@ -721,19 +720,9 @@ final class PetView: NSView {
         }
         ctx.restoreGState()
     }
-    private func drawDeskAndPaws(_ pose: Pose, l: CGFloat, r: CGFloat, mouseFrame: Int, offset: CGPoint, angle: CGFloat, _ ctx: CGContext) {
-        drawKeyboard(ctx)
-        if l > 0 { drawPressed(keyInfo(left.code), l, ctx) }
-        if r > 0 { drawPressed(keyInfo(right.code), r, ctx) }
-        let now = ProcessInfo.processInfo.systemUptime
-        for hand in [rearLeft, rearRight] where hand.active {
-            let amount = contact(now - hand.started)
-            if amount > 0 { drawPressed(keyInfo(hand.code), amount, ctx) }
-        }
-        if let mouse = mouseImage(mouseFrame) {
-            let origin = CGPoint(x: mousePosition.x.rounded(), y: mousePosition.y.rounded())
-            drawImage(mouse, CGRect(x: origin.x - 20, y: origin.y - 18, width: 40, height: 36), ctx)
-        }
+    private func drawDeskAndPaws(_ pose: Pose, at now: TimeInterval, mousePress: CGFloat, offset: CGPoint, angle: CGFloat, _ ctx: CGContext) {
+        drawKeyboard(ctx, at: now)
+        drawMouse(ctx, press: mousePress)
         ctx.saveGState()
         ctx.translateBy(x: pose.body.midX + offset.x, y: pose.body.midY + offset.y)
         ctx.rotate(by: angle)
@@ -744,25 +733,6 @@ final class PetView: NSView {
             if rearLeft.active { drawPaw(rearLeft.position(now), pose.body, false, ctx, anchor: rearLeft.rest.x) }
             if rearRight.active { drawPaw(rearRight.position(now), pose.body, true, ctx, anchor: rearRight.rest.x) }
         }
-        ctx.restoreGState()
-    }
-    private func drawPressed(_ key: Key, _ amount: CGFloat, _ ctx: CGContext) {
-        let width = max(0, key.width - 1.5)
-        ctx.saveGState()
-        ctx.translateBy(x: key.center.x, y: key.center.y)
-        ctx.rotate(by: -3 * .pi / 180)
-        let rect = CGRect(x: -width / 2, y: -7.3 / 2 + amount * 1.2,
-                          width: width, height: 7.3)
-        ctx.saveGState()
-        ctx.setAlpha(amount)
-        let fill = deskSkinID == "californian" ? Self.californianAccent.withAlphaComponent(0.65)
-            : NSColor(calibratedRed: 1, green: 185/255, blue: 74/255, alpha: 0.31)
-        ctx.setFillColor(fill.cgColor)
-        ctx.setStrokeColor(NSColor(calibratedRed: 125/255, green: 75/255, blue: 32/255, alpha: 0.47).cgColor)
-        ctx.setLineWidth(0.9)
-        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2.5, cornerHeight: 2.5, transform: nil))
-        ctx.drawPath(using: .fillStroke)
-        ctx.restoreGState()
         ctx.restoreGState()
     }
     private func drawPaw(_ tip: CGPoint, _ chest: CGRect, _ far: Bool, _ ctx: CGContext, anchor: CGFloat? = nil) {
