@@ -107,6 +107,7 @@ namespace WheekKeys
             private readonly Window window;
             private readonly FrameworkElement viewport;
             private readonly Viewbox box;
+            private readonly Grid panel;
             private readonly PixelPetScene scene;
             private readonly TextBlock label;
             private readonly TranslateTransform labelPosition = new TranslateTransform();
@@ -116,6 +117,7 @@ namespace WheekKeys
             private bool through, altHint, nextPoke = true;
             private double now;
             private Point? automaticPosition;
+            private double headroom = LabelHeadroom;
             public double Width { get { return window.Width; } }
             public readonly int Slot;
             public bool IsClosed { get; private set; }
@@ -132,7 +134,7 @@ namespace WheekKeys
                     FontSize = 12, Padding = new Thickness(8, 3, 8, 3), HorizontalAlignment = HorizontalAlignment.Left,
                     VerticalAlignment = VerticalAlignment.Top, TextTrimming = TextTrimming.CharacterEllipsis,
                     TextAlignment = TextAlignment.Center, RenderTransform = labelPosition };
-                Grid panel = new Grid { Children = { box, label } };
+                panel = new Grid { Children = { box, label } };
                 overlay = new PetWindowOverlay(panel, scene, 30);
                 window = new Window { Owner = owner, Width = Math.Max(180, owner.Width), Height = Math.Max(150, owner.Width * 308.0 / 400.0 + LabelHeadroom),
                     WindowStyle = WindowStyle.None, AllowsTransparency = true, Background = Brushes.Transparent, Topmost = true,
@@ -140,9 +142,9 @@ namespace WheekKeys
                 window.SetBinding(Window.OpacityProperty, new System.Windows.Data.Binding("Opacity") { Source = owner });
                 placement = new WindowPlacement(window, null, Interact);
                 scene.HeadPositionChanged += PositionLabel;
-                label.SizeChanged += delegate { PositionLabel(); };
+                window.LayoutUpdated += WindowLayoutUpdated;
                 window.SourceInitialized += delegate { ApplyStyles(); };
-                window.Closed += delegate { IsClosed = true; };
+                window.Closed += delegate { IsClosed = true; window.LayoutUpdated -= WindowLayoutUpdated; };
                 window.MouseRightButtonUp += delegate(object sender, MouseButtonEventArgs e)
                 {
                     PetWindow pet = owner as PetWindow;
@@ -189,7 +191,7 @@ namespace WheekKeys
                 int leftSlots = Math.Max(0, (int)((owner.Left - area.Left) / step));
                 double left = Slot < leftSlots ? owner.Left - step * (Slot + 1) :
                     owner.Left + owner.Width + 12 + step * (Slot - leftSlots);
-                double top = owner.Top - LabelHeadroom;
+                double top = owner.Top - headroom;
                 if (left + slotWidth > area.Right)
                 {
                     int columns = Math.Max(1, (int)(area.Width / step));
@@ -249,6 +251,13 @@ namespace WheekKeys
                 label.ToolTip = name + " · " + peer.Skin.Name;
                 window.Title = "联机伙伴 · " + name;
             }
+            private void WindowLayoutUpdated(object sender, EventArgs e)
+            {
+                if (!window.IsVisible) return;
+                MatchSize();
+                PositionLabel();
+            }
+
             private void MatchSize()
             {
                 double width = viewport != null && viewport.ActualWidth > 0 ? viewport.ActualWidth : window.Owner.Width;
@@ -256,24 +265,31 @@ namespace WheekKeys
                 Viewbox ownerBox = viewport as Viewbox;
                 PixelPetScene ownerScene = ownerBox == null ? null : ownerBox.Child as PixelPetScene;
                 width *= scene.Width / (ownerScene == null ? PixelPetScene.SceneWidth : ownerScene.Width);
-                if (box.Width == width && box.Height == height) return;
+                double neededHeadroom = Math.Max(LabelHeadroom, label.ActualHeight + 4);
+                if (box.Width == width && box.Height == height && headroom == neededHeadroom) return;
+                headroom = neededHeadroom;
                 box.Width = width;
                 box.Height = height;
                 bool automatic = automaticPosition.HasValue && AtAutomaticPosition();
-                placement.Resize(width, height + LabelHeadroom);
+                placement.Resize(width, height + headroom);
                 if (automatic) automaticPosition = new Point(window.Left, window.Top);
                 PositionLabel();
             }
 
             private void PositionLabel()
             {
-                double scale = Math.Min(box.Width / scene.Width, box.Height / PixelPetScene.SceneHeight);
-                Point head = scene.HeadTop;
-                double left = (box.Width - scene.Width * scale) / 2;
-                label.MaxWidth = PixelPetScene.SceneWidth * scale;
-                double sceneTop = LabelHeadroom + (box.Height - PixelPetScene.SceneHeight * scale) / 2;
-                labelPosition.X = Math.Max(0, Math.Min(box.Width - label.ActualWidth, left + head.X * scale - label.ActualWidth / 2));
-                labelPosition.Y = Math.Max(0, sceneTop + head.Y * scale - label.ActualHeight - 4);
+                if (!scene.IsDescendantOf(panel) || panel.ActualWidth <= 0 || panel.ActualHeight <= 0 ||
+                    scene.ActualWidth <= 0 || scene.ActualHeight <= 0) return;
+                GeneralTransform transform = scene.TransformToAncestor(panel);
+                Point head = transform.Transform(scene.HeadTop);
+                Point origin = transform.Transform(new Point());
+                Point petRight = transform.Transform(new Point(PixelPetScene.SceneWidth, 0));
+                double maxWidth = Math.Max(0, Math.Min(panel.ActualWidth, petRight.X - origin.X));
+                if (label.MaxWidth != maxWidth) label.MaxWidth = maxWidth;
+                double x = Math.Max(0, Math.Min(panel.ActualWidth - label.ActualWidth, head.X - label.ActualWidth / 2));
+                double y = Math.Max(0, head.Y - label.ActualHeight - 4);
+                if (labelPosition.X != x) labelPosition.X = x;
+                if (labelPosition.Y != y) labelPosition.Y = y;
             }
 
             public void SetOwnerVisible(bool visible) { if (IsClosed) return; if (visible && !window.IsVisible) window.Show(); else if (!visible && window.IsVisible) window.Hide(); }

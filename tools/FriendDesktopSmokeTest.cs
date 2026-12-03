@@ -84,7 +84,8 @@ internal static class FriendDesktopSmokeTest
         Rect bounds = label.TransformToAncestor(window).TransformBounds(new Rect(label.RenderSize));
         Check(Math.Abs(bounds.Left + bounds.Width / 2 - head.X) < 0.5,
             "friend name centered over head: " + bounds + ", head " + head + ", window " + window.Width + ", label " + label.Text);
-        Check(bounds.Top >= 0 && Math.Abs(head.Y - bounds.Bottom - 4) < 0.5, "friend name above head within window");
+        Check(bounds.Top >= 0 && Math.Abs(head.Y - bounds.Bottom - 4) < 0.5,
+            "friend name above head within window: bounds " + bounds + ", head " + head + ", window " + window.ActualWidth + "x" + window.ActualHeight + ", label " + label.Text);
         return bounds;
     }
 
@@ -152,6 +153,25 @@ internal static class FriendDesktopSmokeTest
                 Check(friend.IsVisible,"peer visible "+width);
 
             }
+            foreach (double small in new[] { 155.0, 100.0 })
+            {
+                owner.Width = small; owner.Height = small * 308 / 400;
+                label.FontSize = 20;
+                Pump(owner); Call(stage, "Update", network, 1.11, false, true); Pump(friend);
+                CheckNameAboveHead(friend, remote, label);
+            }
+            double tallHeight = friend.Height;
+            label.FontSize = 12;
+            Pump(friend);
+            Check(friend.Height < tallHeight, "friend window shrinks after label height recovers");
+            CheckNameAboveHead(friend, remote, label);
+            owner.Width = 180.3; owner.Height = 180.3 * 308 / 400;
+            Pump(owner); Call(stage, "Update", network, 1.11, false, true); Pump(owner);
+            friend.Height += 17;
+            Pump(friend);
+            CheckNameAboveHead(friend, remote, label);
+            owner.Width = 310; owner.Height = 310.0 * 308 / 400;
+            Pump(owner); Call(stage, "Update", network, 1.12, false, true); Pump(friend);
             Rect restingName = CheckNameAboveHead(friend, remote, label);
             FieldInfo grip = remote.GetType().GetField("mouseGrip", Private);
             grip.SetValue(remote, 1.0); remote.InvalidateVisual(); Pump(friend);
