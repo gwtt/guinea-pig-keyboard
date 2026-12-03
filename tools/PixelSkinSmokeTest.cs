@@ -4,6 +4,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -14,6 +15,7 @@ using Microsoft.Win32;
 
 internal static class PixelSkinSmokeTest
 {
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr handle, int index);
     [STAThread]
     private static int Main(string[] args)
     {
@@ -45,6 +47,7 @@ internal static class PixelSkinSmokeTest
 
             FieldInfo ready = windowType.GetField("ready", BindingFlags.Instance | BindingFlags.NonPublic);
             ready.SetValue(owner, true);
+            CheckShareSettings(owner, profile, restore);
             settings = (Window)Activator.CreateInstance(assembly.GetType("WheekKeys.PetSettings", true), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { owner }, null);
             CheckSettingsLabels(settings, assembly, owner);
             CheckAccessories(settings, owner, profile, restore);
@@ -89,8 +92,28 @@ internal static class PixelSkinSmokeTest
                 new object[] { "WK1|11111111111111111111111111111111|gold-white|1|2", 1.0 });
             object friendDesktop = Field(owner, "friends");
             MethodInfo updateFriends = friendDesktop.GetType().GetMethod("Update", BindingFlags.Instance | BindingFlags.NonPublic);
-            ((Window)owner).Opacity = 0;
+            ((Window)owner).Opacity = 0.01;
             ((Window)owner).Show();
+            MethodInfo setOpacity = windowType.GetMethod("SetOpacityPercent", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo setClick = windowType.GetMethod("SetClickThrough", BindingFlags.Instance | BindingFlags.NonPublic);
+            MethodInfo setAlt = windowType.GetMethod("SetAltHeld", BindingFlags.Instance | BindingFlags.NonPublic);
+            IntPtr ownerHandle = new WindowInteropHelper((Window)owner).Handle;
+            setClick.Invoke(owner, new object[] { false });
+            setAlt.Invoke(owner, new object[] { true });
+            setOpacity.Invoke(owner, new object[] { 0.0 });
+            Check((GetWindowLong(ownerHandle, -20) & 0x20) != 0, "zero opacity forces main click-through with Alt held");
+            setOpacity.Invoke(owner, new object[] { 1.0 });
+            Check((GetWindowLong(ownerHandle, -20) & 0x20) == 0, "positive opacity restores main pointer mode");
+            MethodInfo setSize = windowType.GetMethod("SetSizePercent", BindingFlags.Instance | BindingFlags.NonPublic);
+            setSize.Invoke(owner, new object[] { 0.0 });
+            Check((GetWindowLong(ownerHandle, -20) & 0x20) != 0, "zero size forces main click-through with Alt held");
+            setSize.Invoke(owner, new object[] { 100.0 });
+            Check((GetWindowLong(ownerHandle, -20) & 0x20) == 0, "positive size restores main pointer mode");
+            setClick.Invoke(owner, new object[] { true });
+            setAlt.Invoke(owner, new object[] { false });
+            setSize.Invoke(owner, new object[] { 0.0 });
+            setSize.Invoke(owner, new object[] { 100.0 });
+            Check((GetWindowLong(ownerHandle, -20) & 0x20) != 0, "positive size restores configured click-through");
             updateFriends.Invoke(friendDesktop, new object[] { network, 1.0, false, true, false });
             object friend = ((IDictionary)Field(friendDesktop, "windows")).Values.Cast<object>().Single();
             object friendScene = Field(friend, "scene");
@@ -182,8 +205,15 @@ internal static class PixelSkinSmokeTest
         PropertyInfo selection = scene.GetType().GetProperty("Accessories");
         Check(glasses.IsChecked == false && headphones.IsChecked == false && Convert.ToInt32(selection.GetValue(scene, null)) == 0,
             "legacy profile starts with neither accessory");
+        string blocked = profile + ".tmp";
+        Directory.CreateDirectory(blocked);
         glasses.IsChecked = true;
-        Check(File.ReadAllLines(profile)[15] == "1", "wear sunglasses");
+        Check(glasses.IsChecked == false && Convert.ToInt32(selection.GetValue(scene, null)) == 0 &&
+            LogicalElements(settings).OfType<TextBlock>().Any(t => t.Text.Contains("饰品保存失败") && t.Visibility == Visibility.Visible),
+            "failed accessory save restores switch and model and shows notice");
+        Directory.Delete(blocked);
+        glasses.IsChecked = true;
+        Check(File.ReadAllLines(profile)[15] == "1", "wear sunglasses after retry");
         headphones.IsChecked = true;
         string[] both = File.ReadAllLines(profile);
         Check(both[15] == "3", "wear both accessories");
@@ -219,6 +249,46 @@ internal static class PixelSkinSmokeTest
             "{\"name\":\"WheekKeys.exe\",\"browser_download_url\":\"https://example.test/WheekKeys.exe\",\"digest\":\"sha256:" + new string('a', 64) + "\"}]}" });
         Check(!((bool)Field(manifest, "OpenReleasePage")) && ((Uri)Field(manifest, "Download")).AbsolutePath == "/WheekKeys.exe" &&
             (string)Field(manifest, "Sha256") == new string('a', 64), "updater selects the Windows asset and its checksum");
+    }
+
+    private static void CheckShareSettings(object owner, string profile, MethodInfo restore)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        Type type = owner.GetType();
+        object peer = type.GetProperty("Network", flags).GetValue(owner, null);
+        PropertyInfo preference = peer.GetType().GetProperty("PrivateShareActivity");
+        MethodInfo set = type.GetMethod("SetShareActivity", flags);
+        Check((bool)preference.GetValue(peer, null), "old profile defaults to private sharing");
+        Check((bool)set.Invoke(owner, new object[] { false }) && File.ReadAllLines(profile)[17] == "False", "private choice saved");
+        preference.SetValue(peer, true, null);
+        restore.Invoke(owner, null);
+        Check(!(bool)preference.GetValue(peer, null), "private choice restored");
+        string[] damaged = File.ReadAllLines(profile);
+        damaged[17] = "unknown";
+        File.WriteAllLines(profile, damaged);
+        preference.SetValue(peer, true, null);
+        restore.Invoke(owner, null);
+        Check(!(bool)preference.GetValue(peer, null), "unreadable preference keeps sharing off");
+        string blocked = profile + ".tmp";
+        Directory.CreateDirectory(blocked);
+        Check(!(bool)set.Invoke(owner, new object[] { true }) && !(bool)preference.GetValue(peer, null), "failed enable stays off");
+        Directory.Delete(blocked);
+        Check((bool)set.Invoke(owner, new object[] { true }), "enable retry saves");
+        Directory.CreateDirectory(blocked);
+        Check(!(bool)set.Invoke(owner, new object[] { false }) && !(bool)preference.GetValue(peer, null), "failed disable remains off");
+        Check((bool)Field(owner, "settingsDirty"), "failed disable schedules retry");
+        Check(!(bool)peer.GetType().GetProperty("ShareActivity").GetValue(peer, null), "failed disable does not resume sharing");
+        Directory.Delete(blocked);
+        Check((bool)type.GetMethod("SaveSettings", flags).Invoke(owner, null) && File.ReadAllLines(profile)[17] == "False", "scheduled retry saves disabled choice");
+        Check((bool)set.Invoke(owner, new object[] { true }), "restore default for remaining checks");
+        FieldInfo membership = peer.GetType().GetField("membership", flags);
+        Type memberType = peer.GetType().Assembly.GetType("WheekKeys.RoomMembership", true);
+        membership.SetValue(peer, Activator.CreateInstance(memberType, new object[] { "1234567890abcdef1234567890abcdef", true, true, null }));
+        Check(!(bool)peer.GetType().GetProperty("ShareActivity").GetValue(peer, null), "public room starts off");
+        Check((bool)set.Invoke(owner, new object[] { true }) && (bool)preference.GetValue(peer, null) && File.ReadAllLines(profile)[17] == "True", "public choice preserves private choice");
+        membership.SetValue(peer, Activator.CreateInstance(memberType, new object[] { "1234567890abcdef1234567890abcdef", false, false, null }));
+        Check(!(bool)peer.GetType().GetProperty("ShareActivity").GetValue(peer, null) && !(bool)set.Invoke(owner, new object[] { true }), "unknown visibility blocks sharing");
+        membership.SetValue(peer, null);
     }
 
     private static void CheckSettingsLabels(Window settings, Assembly app, object owner)

@@ -16,6 +16,9 @@ try {
         $testExe = Join-Path $scratch ($test + '.exe')
         $testExecutables += $testExe
         $arguments = @('/nologo', '/codepage:65001', "/out:$testExe", '/reference:System.Core.dll', '/reference:System.Xaml.dll')
+        if ($test -eq 'FriendNetworkSmokeTest') {
+            $arguments += '/resource:' + (Join-Path $PSScriptRoot 'fixtures/room-peer-cases.txt') + ',room-peer-cases.txt'
+        }
         foreach ($assembly in 'WindowsBase', 'PresentationCore', 'PresentationFramework') {
             $arguments += '/reference:' + (Join-Path $frameworkDir "WPF/$assembly.dll")
         }

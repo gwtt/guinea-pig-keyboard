@@ -10,10 +10,13 @@ final class FriendDesktop {
         let window: NSPanel
         let pet: PetView
         let name: NSTextField
+        let slot: Int
         var skinID: String?
+        var nextPoke = true
         private var automaticOrigin: NSPoint?
 
-        init(frame: NSRect) {
+        init(frame: NSRect, slot: Int) {
+            self.slot = slot
             window = FriendPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.isOpaque = false
@@ -35,8 +38,21 @@ final class FriendDesktop {
             name.layer?.backgroundColor = NSColor(calibratedWhite: 0.15, alpha: 0.82).cgColor
             name.layer?.cornerRadius = 6
             pet.addSubview(name)
+            pet.onPoseChanged = { [weak self] in self?.positionName() }
             window.contentView = pet
             automaticOrigin = window.frame.origin
+        }
+
+        func positionName() {
+            let scale = min(pet.bounds.width / pet.sceneWidth, pet.bounds.height / 308)
+            let head = pet.headTop()
+            let height = min(18, max(0, head.y - 4))
+            let fontSize = min(12, max(6, height - 3))
+            if name.font?.pointSize != fontSize { name.font = .systemFont(ofSize: fontSize, weight: .semibold) }
+            let width = min(max(0, 400 * scale - 12), name.intrinsicContentSize.width + 14)
+            let frame = NSRect(x: max(0, min(pet.bounds.width - width, head.x - width / 2)),
+                               y: max(0, head.y - height - 4), width: width, height: height)
+            if name.frame != frame { name.frame = frame }
         }
 
         func layout(at frame: NSRect) {
@@ -52,6 +68,12 @@ final class FriendDesktop {
         }
     }
     private var friends: [String: Friend] = [:]
+    var onInteraction: ((String, String) -> Bool)?
+    var onOpenSettings: ((NSView) -> Void)?
+
+    func showInteraction(_ id: String, kind: String) {
+        friends[id]?.pet.celebrate(kind == "feed" ? "送出一片草叶 ☘" : "轻轻戳了一下 ♡")
+    }
 
     func update(owner: NSWindow, members: [String: LocalPeers.Peer], clickThrough: Bool, showLabels: Bool,
                 takeAction: (String) -> LocalPeers.Action?) {
@@ -63,16 +85,37 @@ final class FriendDesktop {
         let ownerSceneWidth = (owner.contentView as? PetView)?.sceneWidth ?? 400
         let petSize = NSSize(width: owner.frame.width * (400 / ownerSceneWidth), height: owner.frame.height)
         var slotWidth: CGFloat = 0
+        var slotCount = 0
         for id in ids {
             guard let peer = members[id] else { continue }
-            let friend = friends[id] ?? Friend(frame: owner.frame)
-            friends[id] = friend
+            let friend: Friend
+            if let existing = friends[id] { friend = existing }
+            else {
+                var slot = 0
+                while friends.values.contains(where: { $0.slot == slot }) { slot += 1 }
+                friend = Friend(frame: owner.frame, slot: slot)
+                friends[id] = friend
+                friend.pet.onOpenSettings = { [weak self, weak friend] in
+                    if let pet = friend?.pet { self?.onOpenSettings?(pet) }
+                }
+                friend.pet.onPetHead = { [weak self, weak friend] in
+                    guard let self, let friend else { return }
+                    let kind = friend.pet.isDozing || friend.nextPoke ? "poke" : "feed"
+                    if self.onInteraction?(id, kind) == true {
+                        friend.nextPoke = kind != "poke"
+                    } else {
+                        friend.pet.showInteractionFailure()
+                    }
+                }
+            }
             friend.pet.signText = peer.signText
             slotWidth = max(slotWidth, friend.pet.windowSize(forPetSize: petSize).width)
+            slotCount = max(slotCount, friend.slot + 1)
         }
-        let frames = Self.frames(around: owner.frame, within: visible, count: ids.count, slotWidth: slotWidth)
-        for (id, frame) in zip(ids, frames) {
+        let frames = Self.frames(around: owner.frame, within: visible, count: slotCount, slotWidth: slotWidth)
+        for id in ids {
             guard let peer = members[id], let friend = friends[id] else { continue }
+            let frame = frames[friend.slot]
             if friend.skinID != peer.skin {
                 friend.pet.selectSkin(peer.skin)
                 friend.skinID = peer.skin
@@ -80,14 +123,13 @@ final class FriendDesktop {
             if friend.pet.showKeyLabels != showLabels { friend.pet.showKeyLabels = showLabels }
             friend.pet.accessories = peer.accessories
             var label = peer.nickname.isEmpty ? PetSkin.named(peer.skin).name : peer.nickname
-            if !peer.supportsActivity { label += " · 仅外观" }
+            if !peer.supportsActivity { label += " · 旧版 · 仅外观" }
             else if !peer.sharingActivity { label += " · 已暂停动作" }
             if friend.name.stringValue != label { friend.name.stringValue = label }
             friend.window.ignoresMouseEvents = clickThrough || owner.alphaValue == 0
             friend.window.alphaValue = owner.alphaValue
             friend.layout(at: NSRect(origin: frame.origin, size: friend.pet.windowSize(forPetSize: petSize)))
-            let labelWidth = min(max(0, petSize.width - 12), friend.name.intrinsicContentSize.width + 14)
-            friend.name.frame = NSRect(x: (petSize.width - labelWidth) / 2, y: 6, width: labelWidth, height: 18)
+            friend.positionName()
             let action = takeAction(id)
             guard owner.isVisible else {
                 if friend.window.isVisible { friend.window.orderOut(nil) }

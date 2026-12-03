@@ -96,7 +96,7 @@ internal static class FriendDesktopSmokeTest
         object network = Activator.CreateInstance(app.GetType("WheekKeys.LocalPeers"), true);
         Viewbox viewport = new Viewbox { Child = (UIElement)source, Stretch = Stretch.Uniform };
         Window owner = new Window { Width = 310, Height = 310.0 * 308 / 400, WindowStyle = WindowStyle.None,
-            ShowInTaskbar = false, Opacity = 0, Left = 700, Top = 400, Content = viewport };
+            ShowInTaskbar = false, Opacity = 0.01, Left = 700, Top = 400, Content = viewport };
         object stage = Activator.CreateInstance(app.GetType("WheekKeys.FriendDesktop"), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new object[] {owner,viewport}, null);
         MethodInfo read = network.GetType().GetMethod("ReadPeer",Private);
         const string id = "11111111111111111111111111111111";
@@ -113,6 +113,31 @@ internal static class FriendDesktopSmokeTest
             object wrapper = First(windows); Window friend=(Window)Field(wrapper,"window");
             var remote=(FrameworkElement)Field(wrapper,"scene"); Viewbox remoteView=(Viewbox)Field(wrapper,"box");
             var label=(TextBlock)Field(wrapper,"label");
+            Point automatic = new Point(friend.Left, friend.Top);
+            owner.Left += 40; owner.Top += 20;
+            Call(stage,"Update",network,1.01,false,true); Pump(owner);
+            Check(new Point(friend.Left, friend.Top) != automatic, "automatic friend follows owner movement");
+            friend.Left += 25;
+            Point manual = new Point(friend.Left, friend.Top);
+            owner.Left += 40; owner.Top += 20;
+            Call(stage,"Update",network,1.02,false,true); Pump(owner);
+            Check(new Point(friend.Left, friend.Top) == manual, "manually positioned friend stays in place");
+            IntPtr initialHandle = ((HwndSource)PresentationSource.FromVisual(friend)).Handle;
+            read.Invoke(network,new object[]{"WA1|"+id+"|1|k30",1.03});
+            object peer = ((IDictionary)Get(network, "Members"))[id];
+            object queued = peer.GetType().GetField("Actions", Private).GetValue(peer);
+            Check((int)queued.GetType().GetProperty("Count").GetValue(queued, null) == 1, "action queued before hiding");
+            owner.Opacity = 0;
+            stage.GetType().GetMethod("Update", Private, null, new[] { network.GetType(), typeof(double), typeof(bool), typeof(bool), typeof(bool) }, null)
+                .Invoke(stage, new object[] { network, 1.03, true, true, true });
+            Pump(owner);
+            Check((GetWindowLong(initialHandle,-20)&0x20)!=0 && !friend.IsVisible, "zero opacity forces friend click-through with Alt held");
+            Check((int)queued.GetType().GetProperty("Count").GetValue(queued, null) == 0 &&
+                !(bool)Field(remote,"left").GetType().GetField("Active").GetValue(Field(remote,"left")) && !(bool)Field(remote,"right").GetType().GetField("Active").GetValue(Field(remote,"right")),
+                "invisible friend clears queued action without animation");
+            owner.Opacity = 0.01;
+            Call(stage,"Update",network,1.04,false,true); Pump(owner);
+            Check((GetWindowLong(initialHandle,-20)&0x20)==0 && friend.IsVisible, "positive opacity restores friend pointer mode");
             Check((bool)Field(source,"followCursor") && !(bool)Field(remote,"followCursor"),"only the local pet follows the cursor");
             Check((Vector)Field(remote,"gazeOffset")==new Vector() && ((DispatcherTimer)Field(remote,"gaze")).IsEnabled,
                 "friend gaze stays centered and can blink");
@@ -125,7 +150,7 @@ internal static class FriendDesktopSmokeTest
                 Check(Math.Abs(ownBounds.Width-remoteBounds.Width)<0.01 && Math.Abs(ownBounds.Height-remoteBounds.Height)<0.01,"matching rendered size "+width);
                 CheckNameAboveHead(friend, remote, label);
                 Check(friend.IsVisible,"peer visible "+width);
-                friend.Opacity=0;
+
             }
             Rect restingName = CheckNameAboveHead(friend, remote, label);
             FieldInfo grip = remote.GetType().GetField("mouseGrip", Private);
@@ -136,14 +161,14 @@ internal static class FriendDesktopSmokeTest
             Call(stage,"Update",network,1.2,false,true); Pump(owner);
             Check((string)Get(remote,"Skin").GetType().GetField("Id").GetValue(Get(remote,"Skin")) == "pixel-tricolor", "legacy drawn friend appearance maps to pixel");
             CheckNameAboveHead(friend, remote, label);
-            read.Invoke(network,new object[]{"WA1|"+id+"|1|k30",1.2});
+            read.Invoke(network,new object[]{"WA1|"+id+"|2|k30",1.2});
             Call(stage,"Update",network,1.2,true,false); Pump(owner);
             object left=Field(remote,"left"),right=Field(remote,"right");
             Check((int)left.GetType().GetField("Scan").GetValue(left)==30 || (int)right.GetType().GetField("Scan").GetValue(right)==30,"network action reaches rendered hand");
             Check(!(bool)Get(remote,"ShowKeyLabels"),"bubble toggle propagated");
             Call(stage, "Update", network, 1.21, true, true);
             Check(HasText(DrawScene(remote, right), 'A'), "好友敲 A 时气泡显示 A");
-            read.Invoke(network, new object[] { "WA1|" + id + "|2|k16", 1.26 });
+            read.Invoke(network, new object[] { "WA1|" + id + "|3|k16", 1.26 });
             Call(stage, "Update", network, 1.26, true, true);
             Point qTarget = (Point)app.GetType("WheekKeys.PixelKeyboardArt").GetMethod("Target").Invoke(null, new object[] { 0x10, false });
             Check((Point)right.GetType().GetField("Target").GetValue(right) == qTarget && HasText(DrawScene(remote, right), 'Q'),
@@ -151,7 +176,7 @@ internal static class FriendDesktopSmokeTest
             Check(label.Visibility==Visibility.Visible && label.Text=="像素黄白","desktop label is just the friend name");
             owner.Width = 155; owner.Height = 155 * 308.0 / 400;
             Pump(owner); Call(stage, "Update", network, 1.3, true, true); Pump(owner);
-            read.Invoke(network, new object[] { "WA1|" + id + "|3|k511,k511", 1.32 });
+            read.Invoke(network, new object[] { "WA1|" + id + "|4|k511,k511", 1.32 });
             Call(stage, "Update", network, 1.32, true, true);
             Point firstTarget = (Point)right.GetType().GetField("Target").GetValue(right);
             Check((int)right.GetType().GetField("Scan").GetValue(right) == 0x21, "first anonymous tap presses F");
@@ -195,8 +220,10 @@ internal static class FriendDesktopSmokeTest
             Pump(owner); Call(stage, "Update", network, 1.3, false, true); Pump(owner);
             Rect tinyFriend = remote.TransformToAncestor(remoteView).TransformBounds(new Rect(0, 0, 400, 308));
             Check(Math.Abs(viewport.ActualWidth - 3.1) < 0.01 && Math.Abs(tinyFriend.Width - 3.1) < 0.01, "one percent renders independent of the native window minimum");
-            friend.Close(); Call(stage,"Update",network,1.3,false,true); Pump(owner);
-            wrapper=First(windows); friend=(Window)Field(wrapper,"window"); Check(friend.IsVisible,"closed peer recreated without exception"); friend.Opacity=0;
+            friend.Close();
+            stage.GetType().GetMethod("SetPointerMode", Private).Invoke(stage, new object[] { true, false });
+            Call(stage,"Update",network,1.3,false,true); Pump(owner);
+            wrapper=First(windows); friend=(Window)Field(wrapper,"window"); Check(friend.IsVisible,"closed peer recreated without exception");
             ((IDisposable)network).Dispose(); Call(stage,"Update",network,1.4,false,true); Pump(owner); Check(windows.Count==0,"leave closes peer window");
             ((IDisposable)stage).Dispose(); owner.Close();
             Console.WriteLine("PASS: friend scale and zero-size recovery, name positioning, anonymous key bubbles, click-through, hide/show, recreate, leave cleanup");

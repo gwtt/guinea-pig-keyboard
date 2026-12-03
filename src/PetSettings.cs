@@ -462,18 +462,29 @@ namespace WheekKeys
         private Border BuildAccessoriesCard()
         {
             StackPanel rows = new StackPanel();
-            rows.Children.Add(AccessoryRow("墨镜", "sunglasses", PetAccessories.Sunglasses));
+            TextBlock accessoryStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = Danger, Visibility = Visibility.Collapsed };
+            rows.Children.Add(AccessoryRow("墨镜", "sunglasses", PetAccessories.Sunglasses, accessoryStatus));
             rows.Children.Add(Divider());
-            rows.Children.Add(AccessoryRow("耳机", "headphones", PetAccessories.Headphones));
+            rows.Children.Add(AccessoryRow("耳机", "headphones", PetAccessories.Headphones, accessoryStatus));
+            rows.Children.Add(accessoryStatus);
             Border card = Card("饰品", rows);
             card.Margin = new Thickness(0, 9, 0, 0);
             return card;
         }
 
-        private Grid AccessoryRow(string label, string id, PetAccessories accessory)
+        private Grid AccessoryRow(string label, string id, PetAccessories accessory, TextBlock status)
         {
-            ToggleButton toggle = MakeSwitch((owner.Accessories & accessory) != 0,
-                delegate(bool wear) { owner.SetAccessory(accessory, wear); });
+            ToggleButton toggle = null;
+            bool refreshing = false;
+            toggle = MakeSwitch((owner.Accessories & accessory) != 0, delegate(bool wear) {
+                if (refreshing) return;
+                if (owner.SetAccessory(accessory, wear)) { status.Visibility = Visibility.Collapsed; return; }
+                refreshing = true;
+                toggle.IsChecked = (owner.Accessories & accessory) != 0;
+                refreshing = false;
+                status.Text = "饰品保存失败，请检查本地设置文件后重试。";
+                status.Visibility = Visibility.Visible;
+            });
             AutomationProperties.SetAutomationId(toggle, "accessory-" + id);
             return BuildToggleRow(label, toggle);
         }

@@ -92,6 +92,11 @@ namespace WheekKeys
         public bool RoomPublic { get { return membership != null && membership.IsPublic; } }
         public bool ShareActivityAvailable { get { return membership == null || membership.VisibilityKnown; } }
         public IReadOnlyDictionary<string, Peer> Members { get { return peers; } }
+        public bool PrivateShareActivity
+        {
+            get { return shareActivity; }
+            set { shareActivity = value; }
+        }
         public bool ShareActivity
         {
             get { return ShareActivityAvailable && (RoomPublic ? sharePublicActivity : shareActivity); }
@@ -123,7 +128,7 @@ namespace WheekKeys
             if (nextInteractionByTarget.TryGetValue(target, out next) && now < next) return false;
             string message = "WI1|" + session + "|" + target + "|" +
                 (interactionSequence + 1).ToString(CultureInfo.InvariantCulture) + "|" + kind;
-            room.Publish(message);
+            if (!room.Publish(message)) return false;
             interactionSequence++;
             nextInteractionByTarget[target] = now + 1.2;
             return true;
@@ -177,7 +182,8 @@ namespace WheekKeys
         public void Tick(double now, PetSkin skin, long keys, long clicks, string nickname, PetAccessories accessories)
         {
             if (room == null) return;
-            TickRoom(now, string.IsNullOrEmpty(nickname) ? skin.Name : nickname);
+            PetSkin roomSkin = skin.BaseSkin ?? skin;
+            TickRoom(now, string.IsNullOrEmpty(nickname) ? roomSkin.Name : nickname);
             foreach (string id in peers.Where(p => now - p.Value.Seen >= 20 ||
                 !membership.Contains(p.Key)).Select(p => p.Key).ToArray())
             {
@@ -194,9 +200,9 @@ namespace WheekKeys
             }
             if (now >= nextSend)
             {
-                string message = string.Format(CultureInfo.InvariantCulture, "WK1|{0}|{1}|{2}|{3}", session, skin.NetworkId, keys, clicks);
+                string message = string.Format(CultureInfo.InvariantCulture, "WK1|{0}|{1}|{2}|{3}", session, roomSkin.NetworkId, keys, clicks);
                 room.Publish(message);
-                room.Publish("WS1|" + session + "|" + skin.Id + "|" + (ShareActivity ? "1" : "0"));
+                room.Publish("WS1|" + session + "|" + roomSkin.Id + "|" + (ShareActivity ? "1" : "0"));
                 room.Publish("WE1|" + session + "|" + accessories.Encode());
                 string normalized;
                 if (PetName.TryNormalize(nickname, out normalized) && normalized == nickname)
@@ -281,10 +287,13 @@ namespace WheekKeys
                 if (fields[0] == "WS1")
                 {
                     if (fields[3] != "0" && fields[3] != "1") return;
-                    PetSkin exact = PetSkin.Find(fields[2]);
-                    if (exact != null) { existing.Skin = exact; existing.HasAppearance = true; }
-                    else if (fields[2].StartsWith("wheek-", StringComparison.Ordinal))
+                    if (fields[2].StartsWith("wheek-", StringComparison.Ordinal))
                     { existing.Skin = existing.NetworkSkin; existing.HasAppearance = false; }
+                    else
+                    {
+                        PetSkin exact = PetSkin.Find(fields[2]);
+                        if (exact != null) { existing.Skin = exact; existing.HasAppearance = true; }
+                    }
                     existing.SupportsActivity = true;
                     existing.SharingActivity = fields[3] == "1";
                     if (!existing.SharingActivity) existing.ClearActions();

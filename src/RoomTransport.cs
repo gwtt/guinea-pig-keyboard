@@ -88,14 +88,15 @@ namespace WheekKeys
             return result.Substring(16) == Base32(Hash(result.Substring(0, 16))).Substring(0, 4) ? result : null;
         }
 
-        public void Publish(string plaintext)
+        public bool Publish(string plaintext)
         {
-            if (!ValidPlaintext(plaintext)) return;
+            if (!ValidPlaintext(plaintext)) return false;
             lock (stateLock)
             {
-                if (disposed || !connected || outgoing.Count >= MaxQueue) return;
+                if (disposed || !connected || outgoing.Count >= MaxQueue) return false;
                 outgoing.Enqueue(plaintext);
                 outgoingReady.Release();
+                return true;
             }
         }
 

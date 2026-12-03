@@ -101,6 +101,7 @@ final class PetSettingsViewController: NSViewController {
     var onAccessoriesChange: ((PetAccessories) -> Void)?
     var onCursorThemeChange: ((String) -> String)?
     var onSaveNickname: ((String) -> Bool)?
+    var onInteraction: ((String, String) -> Bool)?
     var onSaveSign: ((String) -> Void)?
     var onScaleChange: ((Double) -> Void)?
     var onShowLabelsChange: ((Bool) -> Void)?
@@ -419,6 +420,7 @@ final class PetSettingsViewController: NSViewController {
         clickThroughSwitch.action = #selector(toggleClickThrough(_:))
         clickThroughSwitch.font = .systemFont(ofSize: 12)
         clickThroughSwitch.contentTintColor = darkBrown
+        clickThroughSwitch.toolTip = "开启后按住 Option 可临时拖动桌宠和好友。"
         add(clickThroughSwitch, x: 12, top: 69, width: 256, height: 22, to: behaviorCard)
         loginSwitch.allowsMixedState = true
         loginSwitch.target = self
@@ -722,7 +724,7 @@ final class PetSettingsViewController: NSViewController {
         for id in Array(peerRows.keys) where !ids.contains(id) {
             peerRows.removeValue(forKey: id)?.removeFromSuperview()
         }
-        let height = max(peerScroll.contentSize.height, CGFloat(peers.count) * 62)
+        let height = max(peerScroll.contentSize.height, CGFloat(peers.count) * 108)
         if peerDocument.frame.size != NSSize(width: 264, height: height) {
             peerDocument.frame = NSRect(x: 0, y: 0, width: 264, height: height)
         }
@@ -734,12 +736,18 @@ final class PetSettingsViewController: NSViewController {
                 row = PeerRow(frame: .zero)
                 peerRows[id] = row
                 peerDocument.addSubview(row)
+                row.onInteraction = { [weak self, weak row] kind in
+                    guard let self, let row else { return }
+                    let sent = self.onInteraction?(id, kind) == true
+                    row.setInteractionMessage(sent ? (kind == "poke" ? "已打招呼。" : "已送出一片草叶。") : "发送失败，请检查连接或稍后重试。")
+                }
             }
-            let frame = NSRect(x: 0, y: CGFloat(index) * 62, width: 264, height: 56)
+            let frame = NSRect(x: 0, y: CGFloat(index) * 108, width: 264, height: 102)
             if row.frame != frame { row.frame = frame }
             let skinName = PetSkin.named(peer.skin).name
             let displayName = peer.nickname.isEmpty ? skinName : peer.nickname + " · " + skinName
-            row.update(name: displayName + " · " + String(id.prefix(4)), image: portrait(peer.skin), keys: peer.keys, clicks: peer.clicks)
+            let status = !peer.supportsActivity ? " · 旧版" : (!peer.sharingActivity ? " · 已暂停动作" : "")
+            row.update(name: displayName + " · " + String(id.prefix(4)) + status, image: portrait(peer.skin), keys: peer.keys, clicks: peer.clicks)
         }
     }
 
@@ -946,6 +954,10 @@ private final class PeerRow: NSView {
     private let name = NSTextField(labelWithString: "")
     private let keys = NSTextField(labelWithString: "")
     private let clicks = NSTextField(labelWithString: "")
+    private let interactionMessage = NSTextField(labelWithString: "")
+    private let poke = NSButton(title: "戳一戳", target: nil, action: nil)
+    private let feed = NSButton(title: "投喂", target: nil, action: nil)
+    var onInteraction: ((String) -> Void)? { didSet { poke.isHidden = onInteraction == nil; feed.isHidden = onInteraction == nil; needsLayout = true } }
     private let rename = NSButton(title: "改名", target: nil, action: nil)
     private let nameInput = NSTextField()
     private let saveName = NSButton(title: "保存", target: nil, action: nil)
@@ -970,6 +982,17 @@ private final class PeerRow: NSView {
         }
         name.lineBreakMode = .byTruncatingMiddle
         name.font = .systemFont(ofSize: 12, weight: .semibold)
+        interactionMessage.font = .systemFont(ofSize: 10)
+        interactionMessage.lineBreakMode = .byTruncatingTail
+        addSubview(interactionMessage)
+        poke.target = self
+        poke.action = #selector(pokeAction)
+        poke.isHidden = true
+        addSubview(poke)
+        feed.target = self
+        feed.action = #selector(feedAction)
+        feed.isHidden = true
+        addSubview(feed)
         rename.target = self
         rename.action = #selector(beginRename)
         rename.isHidden = true
@@ -998,7 +1021,11 @@ private final class PeerRow: NSView {
     required init?(coder: NSCoder) { super.init(coder: coder) }
     override func layout() {
         super.layout()
-        portrait.frame = NSRect(x: 8, y: 8, width: 48, height: 40)
+        let offset: CGFloat = onInteraction == nil ? 0 : 46
+        portrait.frame = NSRect(x: 8, y: 8 + offset, width: 48, height: 40)
+        interactionMessage.frame = NSRect(x: 62, y: 2, width: bounds.width - 70, height: 16)
+        poke.frame = NSRect(x: 62, y: 20, width: 80, height: 24)
+        feed.frame = NSRect(x: 148, y: 20, width: 80, height: 24)
         name.frame = NSRect(x: 62, y: bounds.height - 24, width: bounds.width - (canRename ? 124 : 70), height: 18)
         rename.frame = NSRect(x: bounds.width - 59, y: bounds.height - 28, width: 54, height: 24)
         nameInput.frame = NSRect(x: 62, y: bounds.height - 28, width: bounds.width - 174, height: 24)
@@ -1006,8 +1033,8 @@ private final class PeerRow: NSView {
         cancelName.frame = NSRect(x: bounds.width - 57, y: bounds.height - 28, width: 52, height: 24)
         nameError.frame = NSRect(x: 62, y: 7, width: bounds.width - 70, height: 16)
         let column = (bounds.width - 70) / 2
-        keys.frame = NSRect(x: 62, y: 7, width: column - 4, height: 16)
-        clicks.frame = NSRect(x: 62 + column, y: 7, width: column - 4, height: 16)
+        keys.frame = NSRect(x: 62, y: 7 + offset, width: column - 4, height: 16)
+        clicks.frame = NSRect(x: 62 + column, y: 7 + offset, width: column - 4, height: 16)
     }
     func update(name value: String, image: NSImage?, keys keyCount: UInt64, clicks clickCount: UInt64) {
         if name.stringValue != value { name.stringValue = value; name.toolTip = value }
@@ -1018,6 +1045,9 @@ private final class PeerRow: NSView {
         keys.toolTip = "按键 \(keyCount)"
         clicks.toolTip = "点击 \(clickCount)"
     }
+    func setInteractionMessage(_ message: String) { interactionMessage.stringValue = message; interactionMessage.toolTip = message }
+    @objc private func pokeAction() { onInteraction?("poke") }
+    @objc private func feedAction() { onInteraction?("feed") }
     @objc private func beginRename() {
         editingName = true
         nameInput.stringValue = savedNickname

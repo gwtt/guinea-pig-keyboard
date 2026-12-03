@@ -15,7 +15,7 @@ namespace WheekKeys
         private readonly Window owner;
         private readonly FrameworkElement viewport;
         private readonly Dictionary<string, FriendWindow> windows = new Dictionary<string, FriendWindow>();
-        private double lastSlotWidth, lastOwnerWidth;
+        private double lastSlotWidth, lastOwnerWidth, lastOwnerLeft, lastOwnerTop;
         private bool disposed;
 
         public FriendDesktop(Window owner) : this(owner, null) { }
@@ -59,7 +59,8 @@ namespace WheekKeys
                 view.Update(pair.Value, now, showLabels, visible);
                 slotWidth = Math.Max(slotWidth, view.Width);
             }
-            bool arrange = added || slotWidth != lastSlotWidth || owner.Width != lastOwnerWidth;
+            bool arrange = added || slotWidth != lastSlotWidth || owner.Width != lastOwnerWidth ||
+                owner.Left != lastOwnerLeft || owner.Top != lastOwnerTop;
             foreach (FriendWindow view in windows.Values)
             {
                 if (arrange) view.PlaceNear(owner, slotWidth);
@@ -67,11 +68,14 @@ namespace WheekKeys
             }
             lastSlotWidth = slotWidth;
             lastOwnerWidth = owner.Width;
+            lastOwnerLeft = owner.Left;
+            lastOwnerTop = owner.Top;
         }
 
         internal void SetPointerMode(bool clickThrough, bool altBypass)
         {
-            foreach (FriendWindow view in windows.Values) view.SetPointerMode(clickThrough, altBypass);
+            foreach (FriendWindow view in windows.Values)
+                if (!view.IsClosed) view.SetPointerMode(clickThrough, altBypass);
         }
 
         internal void ShowInteraction(string peerId, string kind)
@@ -80,7 +84,7 @@ namespace WheekKeys
             if (windows.TryGetValue(peerId, out view) && !view.IsClosed) view.ShowInteraction(kind);
         }
 
-        private bool OwnerDisplaysPets { get { return (viewport ?? owner).IsVisible; } }
+        private bool OwnerDisplaysPets { get { return owner.Opacity > 0 && (viewport ?? owner).IsVisible; } }
 
         private void OwnerVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
         { foreach (FriendWindow view in windows.Values) view.SetOwnerVisible(OwnerDisplaysPets); }
@@ -212,8 +216,8 @@ namespace WheekKeys
 
             internal void SetPointerMode(bool clickThrough, bool altBypass)
             {
-                bool nextThrough = clickThrough && !altBypass;
-                bool nextHint = clickThrough && altBypass;
+                bool nextThrough = window.Owner.Opacity == 0 || (clickThrough && !altBypass);
+                bool nextHint = window.Owner.Opacity > 0 && clickThrough && altBypass;
                 if (through == nextThrough && altHint == nextHint) return;
                 through = nextThrough;
                 altHint = nextHint;

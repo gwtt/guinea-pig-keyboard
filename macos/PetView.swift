@@ -35,6 +35,7 @@ final class PetView: NSView {
     }
     var onOpenSettings: (() -> Void)?
     var onPetHead: (() -> Void)?
+    var onPoseChanged: (() -> Void)?
     var onDropPack: ((URL) -> Void)?
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         return onDropPack != nil && droppedPack(sender) != nil ? .copy : []
@@ -75,11 +76,20 @@ final class PetView: NSView {
     }
     private var celebrationStarted: TimeInterval = -.infinity
     private var celebrationText = ""
+    private var celebrationBounces = true
     func celebrate(_ message: String = "♥") {
         let now = ProcessInfo.processInfo.systemUptime
         celebrationText = message
+        celebrationBounces = true
         celebrationStarted = now
         noteInput(now, twitch: true)
+        wake(now)
+    }
+    func showInteractionFailure() {
+        let now = ProcessInfo.processInfo.systemUptime
+        celebrationText = "发送失败，请稍后重试"
+        celebrationBounces = false
+        celebrationStarted = now
         wake(now)
     }
     override func mouseDown(with event: NSEvent) {
@@ -200,6 +210,7 @@ final class PetView: NSView {
     private var lastFrame: TimeInterval = 0
     private var lastInput = ProcessInfo.processInfo.systemUptime
     private var mouthStarted: TimeInterval = -.infinity
+    var isDozing: Bool { doze != nil }
     private var doze: DozeFrame?
     private var lastMouseUse: TimeInterval = -.infinity
     private var lastClick: TimeInterval = -.infinity
@@ -500,6 +511,13 @@ final class PetView: NSView {
         return Pose(body: body,
                     leftTip: lp, rightTip: rp)
     }
+    func headTop() -> NSPoint {
+        let body = currentPose(ProcessInfo.processInfo.systemUptime).body
+        let clearance: CGFloat = accessories.contains(.headphones) && !skin.isProne ? body.height * 12 / 104 : 8
+        let scale = min(bounds.width / sceneWidth, bounds.height / 308)
+        return NSPoint(x: (bounds.width - sceneWidth * scale) / 2 + (body.midX + 9) * scale,
+                       y: (bounds.height - 308 * scale) / 2 + (body.minY - clearance) * scale)
+    }
     private func keyInfo(_ code: UInt16) -> Key {
         if let key = Self.keyLookup[code] { return key }
         if let (alias, label) = Self.aliases[code], let key = Self.keyLookup[alias] {
@@ -605,6 +623,7 @@ final class PetView: NSView {
     }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        onPoseChanged?()
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         let scale = min(bounds.width / sceneWidth, bounds.height / 308)
         guard scale > 0 else { return }
@@ -623,7 +642,7 @@ final class PetView: NSView {
         let awakeEyes = blinkStarted.flatMap { Self.blinkFrame(elapsed: now - $0) } ?? (max(l, r) > 0.45 ? 10 : gazeFrame)
         let eyeFrame = now < panicUntil ? 0 : (doze.map { $0.eyes == 2 ? 11 : 10 } ?? awakeEyes)
         let mouth = doze?.mouth ?? (now - mouthStarted < 0.145 ? 1 : 0)
-        let bounce = CGFloat(now - celebrationStarted < 0.8 ? abs(sin((now - celebrationStarted) * .pi * 3)) * 12 : 0)
+        let bounce = CGFloat(celebrationBounces && now - celebrationStarted < 0.8 ? abs(sin((now - celebrationStarted) * .pi * 3)) * 12 : 0)
         let pop = Self.popcornPose(now - popcornStarted)
         let bodyRect = pose.body
         let motion = CGPoint(x: pop.offset.x, y: pop.offset.y - bounce)

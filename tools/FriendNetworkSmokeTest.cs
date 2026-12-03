@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Reflection;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 
 internal static class FriendNetworkSmokeTest
@@ -129,13 +130,97 @@ internal static class FriendNetworkSmokeTest
                 Take(take, peer, 2.86) == "k328", "resume propagates and real keys arrive");
             read.Invoke(b, new object[] { "WA1|" + session + "|6|k511", 2.9 });
             Check(Take(take, peer, 2.95) == "k511", "legacy anonymous tap packet still decodes");
+            string guestID = (string)networkType.GetField("session", PrivateInstance).GetValue(b);
+            MethodInfo interact = networkType.GetMethod("TrySendInteraction");
+            Check((bool)interact.Invoke(a, new object[] { guestID, "poke", 3.0 }) &&
+                !(bool)interact.Invoke(a, new object[] { guestID, "feed", 3.1 }), "interaction cooldown by recipient");
+            Relay(host, guest);
+            tickGuest(3.1);
+            Check(TakeInteraction(networkType, b, "花生") == "poke", "direct poke reaches the guest");
+            Check((bool)interact.Invoke(b, new object[] { session, "feed", 3.15 }), "guest can feed the host");
+            Relay(guest, host);
+            tickHost(3.2, 31);
+            Check(TakeInteraction(networkType, a, "小豆") == "feed", "reverse feed reaches the host");
+            CheckFullTransport(networkType, a, host, guestID);
             ((IDisposable)b).Dispose(); Check(((IDictionary)networkType.GetProperty("Members").GetValue(b, null)).Count == 0 && QueueCount(peer) == 0, "dispose clears peer state and actions");
+            CheckSharedPeerCases(networkType, skinType, noAccessories);
             CheckRoomAdmission(assembly);
-            Console.WriteLine("PASS: room friend sync, guest admission, room capacity, and public discovery records");
+            Console.WriteLine("PASS: room friend sync, shared peer cases, bidirectional interactions, admission, capacity, and public discovery");
             return 0;
         }
         catch (Exception e) { Console.Error.WriteLine("FAIL: " + e); return 1; }
         finally { ((IDisposable)a).Dispose(); ((IDisposable)b).Dispose(); }
+    }
+
+    private static string TakeInteraction(Type type, object local, string expectedName)
+    {
+        object[] args = { null };
+        if (!(bool)type.GetMethod("TryTakeReceivedInteraction").Invoke(local, args)) return "-";
+        object received = args[0];
+        Check((string)received.GetType().GetField("DisplayName").GetValue(received) == expectedName, "interaction sender name");
+        return (string)received.GetType().GetField("Kind").GetValue(received);
+    }
+
+    private static void CheckFullTransport(Type type, object local, object transport, string target)
+    {
+        Type transportType = transport.GetType();
+        var queue = (Queue<string>)transportType.GetField("outgoing", PrivateInstance).GetValue(transport);
+        var ready = (SemaphoreSlim)transportType.GetField("outgoingReady", PrivateInstance).GetValue(transport);
+        int capacity = (int)transportType.GetField("MaxQueue", BindingFlags.NonPublic | BindingFlags.Static).GetRawConstantValue();
+        MethodInfo publish = transportType.GetMethod("Publish");
+        object[] packet = { "WN1|" + target + "|" };
+        for (int i = queue.Count; i < capacity; i++) Check((bool)publish.Invoke(transport, packet), "local queue accepts packet");
+        MethodInfo send = type.GetMethod("TrySendInteraction");
+        Check(!(bool)send.Invoke(local, new object[] { target, "feed", 5.0 }), "full transport does not announce a sent interaction");
+        while (ready.Wait(0)) queue.Dequeue();
+        Check((bool)send.Invoke(local, new object[] { target, "feed", 5.0 }), "rejected send can retry immediately");
+    }
+
+    private static void CheckSharedPeerCases(Type type, Type skins, object accessories)
+    {
+        const string sender = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+        const BindingFlags catalog = BindingFlags.Static | BindingFlags.NonPublic;
+        object custom = skins.GetMethod("CreateCustom", catalog).Invoke(null, new object[] { "parity-test", "本机皮肤", "pixel-longhair-cream" });
+        object local = Activator.CreateInstance(type, true);
+        skins.GetMethod("Register", catalog).Invoke(null, new[] { custom });
+        try
+        {
+            Set(type, local, "session", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+            MethodInfo read = type.GetMethod("ReadPeer", PrivateInstance);
+            var members = (IDictionary)type.GetProperty("Members").GetValue(local, null);
+            using (var cases = new StreamReader(typeof(FriendNetworkSmokeTest).Assembly.GetManifestResourceStream("room-peer-cases.txt")))
+            {
+                string line;
+                while ((line = cases.ReadLine()) != null)
+                {
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    string[] row = line.Split(' ');
+                    Check(row.Length == 3, "shared peer fixture format");
+                    read.Invoke(local, new object[] { row[0], 1.0 });
+                    object peer = members[sender];
+                    object skin = peer.GetType().GetField("Skin").GetValue(peer);
+                    Check((string)skins.GetField("Id").GetValue(skin) == row[1] &&
+                        TakeInteraction(type, local, "小猪") == row[2], line);
+                }
+            }
+            object transport = ConnectTestRoom(type, local, true, true);
+            object directory = type.GetField("directory", PrivateInstance).GetValue(local);
+            object listings = directory.GetType().GetField("transport", PrivateInstance).GetValue(directory);
+            Set(listings.GetType(), listings, "connected", true);
+            type.GetMethod("Tick").Invoke(local, new object[] { 1.0, custom, 0L, 0L, "", accessories });
+            string id = (string)type.GetField("session", PrivateInstance).GetValue(local);
+            var outbound = (Queue<string>)transport.GetType().GetField("outgoing", PrivateInstance).GetValue(transport);
+            Check(outbound.Contains("WS1|" + id + "|pixel-longhair-cream|0"), "only built-in base coat is advertised");
+            foreach (string message in outbound) Check(!message.Contains("wheek-parity-test"), "custom skin ID stays local");
+            var notices = (Queue<string>)listings.GetType().GetField("outgoing", PrivateInstance).GetValue(listings);
+            string encodedName = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("长毛奶油"));
+            Check(notices.Contains("WD2|ABCDEFGHIJKLMNOP47UL|" + id + "|1|" + encodedName), "public listing uses the built-in name");
+        }
+        finally
+        {
+            ((IDisposable)local).Dispose();
+            skins.GetMethod("Unregister", catalog).Invoke(null, new object[] { "wheek-parity-test" });
+        }
     }
 
     private static void CheckRoomAdmission(Assembly assembly)
@@ -174,14 +259,14 @@ internal static class FriendNetworkSmokeTest
             "public discovery rejects invalid occupancy");
     }
 
-    private static object ConnectTestRoom(Type networkType, object network, bool hosting)
+    private static object ConnectTestRoom(Type networkType, object network, bool hosting, bool isPublic = false)
     {
         const string brokerKey = "WHEEKKEYS_ROOM_BROKER";
         string original = Environment.GetEnvironmentVariable(brokerKey);
         try
         {
             Environment.SetEnvironmentVariable(brokerKey, "invalid");
-            networkType.GetMethod("EnterRoom").Invoke(network, new object[] { "ABCDEFGHIJKLMNOP47UL", hosting, false, null });
+            networkType.GetMethod("EnterRoom").Invoke(network, new object[] { "ABCDEFGHIJKLMNOP47UL", hosting, isPublic, null });
         }
         finally { Environment.SetEnvironmentVariable(brokerKey, original); }
         object transport = networkType.GetField("room", PrivateInstance).GetValue(network);

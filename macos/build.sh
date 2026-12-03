@@ -46,7 +46,8 @@ for arch in arm64 x86_64; do
   xcrun swiftc -import-objc-header macos/WheekArchive.h -swift-version 5 -parse-as-library -O -target "$arch-apple-macos11.0" \
     macos/main.swift macos/AnonymousKeyboardInput.swift macos/PetSkin.swift macos/CursorTheme.swift macos/WheekPackLoader.swift macos/PetView.swift macos/PetSettings.swift macos/FriendDesktop.swift \
     macos/LocalPeers.swift macos/RoomTransport.swift macos/RoomMembership.swift macos/RoomDirectory.swift \
-    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/WheekPackSmokeTest.swift -larchive -framework IOKit -framework Carbon -o "$work/WheekKeys-$arch"
+    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PeerProtocolSmokeTest.swift macos/WheekPackSmokeTest.swift \
+    -larchive -framework IOKit -framework Carbon -o "$work/WheekKeys-$arch"
 done
 lipo -create "$work/WheekKeys-arm64" "$work/WheekKeys-x86_64" -output "$app/Contents/MacOS/WheekKeys"
 chmod 755 "$app/Contents/MacOS/WheekKeys"

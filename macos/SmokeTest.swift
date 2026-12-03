@@ -7,6 +7,12 @@ import AppKit
         guard condition() else { fatalError(message(), file: file, line: line) }
     }
     try! runWheekPackSmokeTest()
+    precondition(initialPrivateSharing(nil) && initialPrivateSharing(true))
+    precondition(!initialPrivateSharing(false) && !initialPrivateSharing("unknown"))
+    if let flag = CommandLine.arguments.firstIndex(of: "--peer-cases") {
+        precondition(flag + 1 < CommandLine.arguments.count, "Missing peer protocol fixture path")
+        try! runPeerProtocolSmokeTest(at: CommandLine.arguments[flag + 1])
+    }
     precondition(!AnonymousKeyboardInput.canRun(authorized: false, secureInput: false))
     precondition(!AnonymousKeyboardInput.canRun(authorized: true, secureInput: true))
     precondition(AnonymousKeyboardInput.canRun(authorized: true, secureInput: false))
@@ -333,9 +339,39 @@ import AppKit
                      keys: 98_765, clicks: 3,
                      peers: [(remoteID, firstPeer)], networkStatus: "连接中", roomCode: invite, roomConnected: false, nickname: "")
     settingsView.layoutSubtreeIfNeeded()
+    let interactionButtons = descendants(settingsView).compactMap { $0 as? NSButton }.filter { ["戳一戳", "投喂"].contains($0.title) && !$0.isHiddenOrHasHiddenAncestor }
+    precondition(interactionButtons.count == 2, "好友操作按钮缺失")
+    var sentActions: [String] = []
+    settings.onInteraction = { id, kind in sentActions.append(id + ":" + kind); return kind == "poke" }
+    for title in ["戳一戳", "投喂"] {
+        let button = interactionButtons.first { $0.title == title }!
+        button.sendAction(button.action, to: button.target)
+    }
+    precondition(Set(sentActions) == Set([remoteID + ":poke", remoteID + ":feed"]))
+    let row = interactionButtons[0].superview!
+    precondition(interactionButtons.allSatisfy { row.bounds.contains($0.frame) } && !interactionButtons[0].frame.intersects(interactionButtons[1].frame))
+    precondition(descendants(row).compactMap { $0 as? NSTextField }.contains { $0.stringValue.contains("发送失败") })
     func visibleText() -> [NSTextField] {
         descendants(settingsView).compactMap { $0 as? NSTextField }.filter { !$0.isHiddenOrHasHiddenAncestor }
     }
+    func rowName() -> String {
+        descendants(row).compactMap { $0 as? NSTextField }.first { $0.stringValue.contains("bbbb") }?.stringValue ?? ""
+    }
+    precondition(rowName().contains("旧版"), "旧版状态缺失")
+    var activityPeer = firstPeer
+    activityPeer.nickname = "小伙伴"
+    activityPeer.supportsActivity = true
+    activityPeer.sharingActivity = false
+    settings.refresh(skinID: "pixel-tricolor", scale: 1, showLabels: true, clickThrough: false,
+                     keys: 98_765, clicks: 3, peers: [(remoteID, activityPeer)], networkStatus: "连接中",
+                     roomCode: invite, roomConnected: false, nickname: "")
+    precondition(rowName().contains("小伙伴") && rowName().contains("长毛黄白") && rowName().contains("已暂停动作"))
+    activityPeer.sharingActivity = true
+    settings.refresh(skinID: "pixel-tricolor", scale: 1, showLabels: true, clickThrough: false,
+                     keys: 98_765, clicks: 3, peers: [(remoteID, activityPeer)], networkStatus: "连接中",
+                     roomCode: invite, roomConnected: false, nickname: "")
+    precondition(!rowName().contains("已暂停动作") && !rowName().contains("旧版"))
+    precondition(visibleText().contains { $0.stringValue == "按键 1.2万" && $0.toolTip == "按键 12345" })
     guard let rename = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "改名" }) else {
         fatalError("Rename button missing")
     }
@@ -381,16 +417,50 @@ import AppKit
     }
     let owner = NSPanel(contentRect: NSRect(x: 200, y: 200, width: 310, height: 238.7), styleMask: [.borderless], backing: .buffered, defer: false)
     owner.orderFrontRegardless()
+    precondition(ignoresPetMouse(clickThrough: true, optionDown: false, alpha: 1))
+    precondition(!ignoresPetMouse(clickThrough: true, optionDown: true, alpha: 1))
+    precondition(!ignoresPetMouse(clickThrough: false, optionDown: false, alpha: 1))
+    precondition(ignoresPetMouse(clickThrough: true, optionDown: true, alpha: 0))
     let desktop = FriendDesktop()
+    var settingsAnchor: NSView?
+    desktop.onOpenSettings = { settingsAnchor = $0 }
     var delivered = false
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: true, showLabels: true) { id in
         delivered = id == remoteID
         return .anonymousKey
     }
-    guard let friend = desktop.window(for: remoteID) else { fatalError("Friend window missing") }
-    precondition(desktop.count == 1 && friend.isVisible && friend.ignoresMouseEvents && delivered)
+    guard let firstWindow = desktop.window(for: remoteID) else { fatalError("Friend window missing") }
+    precondition(desktop.count == 1 && firstWindow.isVisible && firstWindow.ignoresMouseEvents && delivered)
+    let existingOrigin = firstWindow.frame.origin
+    let newcomer = String(repeating: "0", count: 32)
+    desktop.update(owner: owner, members: [remoteID: firstPeer, newcomer: firstPeer], clickThrough: true, showLabels: true) { _ in nil }
+    precondition(firstWindow.frame.origin == existingOrigin, "新好友加入时已有好友应保留自动位置")
+    guard let other = desktop.window(for: newcomer) else { fatalError("New friend window missing") }
+    let secondOrigin = other.frame.origin
+    desktop.update(owner: owner, members: [newcomer: firstPeer], clickThrough: true, showLabels: true) { _ in nil }
+    precondition(other.frame.origin == secondOrigin, "好友离开不应挪动其他人的窗口")
+    desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: true, showLabels: true) { _ in nil }
+    guard let friend = desktop.window(for: remoteID) else { fatalError("Returning friend window missing") }
     precondition(friend.isMovable && friend.isMovableByWindowBackground && friend.contentView?.mouseDownCanMoveWindow == true,
                  "好友窗口未启用背景拖动")
+    guard let friendPet = friend.contentView as? PetView,
+          let friendName = friendPet.subviews.compactMap({ $0 as? NSTextField }).first else { fatalError("Friend name missing") }
+    func checkFriendName() {
+        let head = friendPet.headTop()
+        precondition(friendPet.bounds.contains(friendName.frame), "昵称超出窗口")
+        precondition(abs(friendName.frame.midX - head.x) < 1, "昵称未对齐头部")
+        precondition(friendName.frame.maxY <= head.y, "昵称遮挡头部")
+    }
+    checkFriendName()
+    guard let rightClick = NSEvent.mouseEvent(with: .rightMouseDown, location: .zero, modifierFlags: [],
+                                              timestamp: 0, windowNumber: friend.windowNumber, context: nil,
+                                              eventNumber: 1, clickCount: 1, pressure: 1) else { fatalError("Right click event missing") }
+    friendPet.rightMouseDown(with: rightClick)
+    precondition(settingsAnchor === friendPet, "好友右击应在该好友旁打开设置")
+    owner.alphaValue = 0
+    desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: true) { _ in nil }
+    precondition(friend.ignoresMouseEvents, "透明好友窗口应始终穿透")
+    owner.alphaValue = 1
     let initialOrigin = friend.frame.origin
     owner.setFrameOrigin(NSPoint(x: owner.frame.minX, y: owner.frame.minY + 12))
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: false) { _ in nil }
@@ -406,11 +476,14 @@ import AppKit
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: false) { _ in nil }
     precondition(friend.frame.origin == movedOrigin && friend.frame.size == owner.frame.size,
                  "好友窗口应跟随缩放并保留拖动后的位置")
+    checkFriendName()
     var signedPeer = firstPeer
-    signedPeer.signText = "正在吃草"
+    signedPeer.signText = "正在吃草的快乐豚鼠朋友们"
+    signedPeer.skin = "prone-tricolor"
     desktop.update(owner: owner, members: [remoteID: signedPeer], clickThrough: false, showLabels: false) { _ in nil }
     precondition((friend.contentView as? PetView)?.signText == signedPeer.signText &&
                  friend.frame.width > owner.frame.width && friend.frame.height == owner.frame.height)
+    checkFriendName()
     desktop.update(owner: owner, members: [remoteID: firstPeer], clickThrough: false, showLabels: false) { _ in nil }
     precondition((friend.contentView as? PetView)?.signText == "" && friend.frame.size == owner.frame.size)
     owner.orderOut(nil)

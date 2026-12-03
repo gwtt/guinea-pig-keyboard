@@ -4,6 +4,14 @@ import ServiceManagement
 
 let defaultPetScale = 0.6
 
+func ignoresPetMouse(clickThrough: Bool, optionDown: Bool, alpha: CGFloat) -> Bool {
+    alpha <= 0 || (clickThrough && !optionDown)
+}
+
+func initialPrivateSharing(_ setting: Any?) -> Bool {
+    setting == nil || (setting as? Bool) == true
+}
+
 func initialPetScale(_ savedScale: Double?) -> Double {
     guard let savedScale, savedScale.isFinite, savedScale >= 0 else { return defaultPetScale }
     return min(1, savedScale)
@@ -77,6 +85,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var nickname = ""
     private var scale = defaultPetScale
     private var clickThrough = false
+    private var optionDown = false
+    private var optionTimer: Timer?
     private var showLabels = true
     private let anonymousInput = AnonymousKeyboardInput()
     private var manuallyHidden = false
@@ -168,8 +178,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             return (self.skinID, self.keyCount, self.clickCount, self.pet.accessories)
         }
 
-        peers.shareActivity = defaults.object(forKey: "shareActivity") as? Bool ?? true
+        peers.shareActivity = initialPrivateSharing(defaults.object(forKey: "shareActivity"))
+        friends.onOpenSettings = { [weak self] source in self?.showSettings(anchor: source) }
         peers.onUpdate = { [weak self] in self?.updateFriends() }
+        peers.onInteraction = { [weak self] name, kind in
+            self?.pet.celebrate(kind == "feed" ? "来自 \(name) 的投喂 ☘" : "\(name) 戳了戳你的小猪 ♡")
+        }
+        friends.onInteraction = { [weak self] id, kind in self?.sendInteraction(id, kind: kind) ?? false }
         peers.nickname = { [weak self] in self?.nickname ?? "" }
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -183,6 +198,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        updateOptionMonitoring()
         if CGPreflightListenEventAccess() { startEventTap() }
 
     }
@@ -191,6 +207,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         savePosition()
         flushCounts()
         stopEventTap()
+        optionTimer?.invalidate()
         anonymousInput.stop()
         inputTimer?.invalidate()
         peers.stop()
@@ -287,7 +304,25 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
     private func updateWindowAppearance() {
         window.alphaValue = scale == 0 ? 0 : opacity
-        window.ignoresMouseEvents = clickThrough || window.alphaValue == 0
+        window.ignoresMouseEvents = ignoresPetMouse(clickThrough: clickThrough, optionDown: optionDown, alpha: window.alphaValue)
+    }
+    private func updateOptionMonitoring() {
+        optionTimer?.invalidate()
+        optionTimer = nil
+        optionDown = clickThrough && CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+        updateWindowAppearance()
+        if clickThrough {
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                let down = CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+                guard down != self.optionDown else { return }
+                self.optionDown = down
+                self.updateWindowAppearance()
+                self.updateFriends()
+            }
+            optionTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
     }
     @objc private func toggleLabels() {
         showLabels.toggle()
@@ -298,7 +333,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
     @objc private func toggleClickThrough() {
         clickThrough.toggle()
-        updateWindowAppearance()
+        updateOptionMonitoring()
         defaults.set(clickThrough, forKey: "clickThrough")
         updateFriends()
         refreshSettings()
@@ -365,7 +400,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 self?.refreshLoginAtStartup()
             }
             created.onShareActivityChange = { [weak self] value in
-                guard let self = self else { return }
+                guard let self = self, self.peers.shareActivityAvailable else { return }
                 self.peers.shareActivity = value
                 if !self.peers.roomPublic { self.defaults.set(value, forKey: "shareActivity") }
                 self.refreshSettings()
@@ -402,6 +437,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 _ = self.peers.startRoom(entry.code, isPublic: true, expectedHost: entry.host)
                 self.refreshSettings()
             }
+            created.onInteraction = { [weak self] id, kind in self?.sendInteraction(id, kind: kind) ?? false }
             created.onExitRoom = { [weak self] in self?.peers.stop(); self?.refreshSettings() }
             created.onQuit = { [weak self] in self?.quit() }
             created.onClose = { [weak self] in self?.settingsPopover?.performClose(nil) }
@@ -420,7 +456,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         refreshLoginAtStartup()
         refreshSettings()
         let source: NSView = anchor ?? pet
-        settingsPopover?.show(relativeTo: source.bounds, of: source, preferredEdge: anchor == nil ? .maxY : .minY)
+        settingsPopover?.show(relativeTo: source.bounds, of: source, preferredEdge: source is NSStatusBarButton ? .minY : .maxY)
         if let popoverWindow = settingsPopover?.contentViewController?.view.window {
             popoverWindow.makeFirstResponder(controller.view)
         }
@@ -476,9 +512,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                                     roomPublic: peers.roomPublic)
         settingsController?.refreshOptions(opacity: opacity, desk: deskSkin, cursor: cursorThemeID, accessories: pet.accessories)
     }
+    private func sendInteraction(_ id: String, kind: String) -> Bool {
+        guard peers.trySendInteraction(to: id, kind: kind) else { return false }
+        friends.showInteraction(id, kind: kind)
+        return true
+    }
     private func updateFriends() {
         guard let window = window else { return }
-        friends.update(owner: window, members: peers.peers, clickThrough: clickThrough, showLabels: showLabels) {
+        friends.update(owner: window, members: peers.peers, clickThrough: clickThrough && !optionDown, showLabels: showLabels) {
             peers.takeAction(for: $0, visible: window.isVisible && window.alphaValue > 0)
         }
     }

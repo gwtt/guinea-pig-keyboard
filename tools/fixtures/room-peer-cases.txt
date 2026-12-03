@@ -1,0 +1,17 @@
+# message  visible-skin  received-interaction  (receiver is aaaa…, sender is bbbb…)
+WK1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|gold-white|1|0 pixel-golden-white -
+WS1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|prone-tricolor|1 prone-tricolor -
+WK1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|californian|2|0 prone-tricolor -
+WS1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|wheek-parity-test|1 pixel-californian -
+WK1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|longhair|3|0 pixel-longhair-gold-white -
+WS1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|pixel-longhair-cream|0 pixel-longhair-cream -
+WN1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|5bCP54yq pixel-longhair-cream -
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|poke pixel-longhair-cream poke
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|1|poke pixel-longhair-cream -
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|cccccccccccccccccccccccccccccccc|2|feed pixel-longhair-cream -
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|*|2|feed pixel-longhair-cream feed
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|*|1|poke pixel-longhair-cream -
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|*|3|other pixel-longhair-cream -
+WI1|cccccccccccccccccccccccccccccccc|*|3|feed pixel-longhair-cream -
+WI1|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa|*|3|poke pixel-longhair-cream -
+WI1|bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb|*|3|poke pixel-longhair-cream poke

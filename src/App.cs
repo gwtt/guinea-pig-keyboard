@@ -209,7 +209,7 @@ namespace WheekKeys
 
         private void RefreshPointerMode()
         {
-            if (clickThrough && !altHeld) placement.StopDrag();
+            if (Opacity == 0 || petWidth == 0 || (clickThrough && !altHeld)) placement.StopDrag();
             IntPtr handle = new WindowInteropHelper(this).Handle;
             if (handle != IntPtr.Zero) ApplyWindowStyles(handle);
             friends.SetPointerMode(clickThrough, altHeld);
@@ -239,9 +239,9 @@ namespace WheekKeys
         private void ApplyWindowStyles(IntPtr handle)
         {
             int style = GetWindowLong(handle, GwlExStyle) | WsExNoActivate | WsExToolWindow;
-            if (clickThrough && !altHeld) style |= WsExTransparent; else style &= ~WsExTransparent;
+            if (Opacity == 0 || petWidth == 0 || (clickThrough && !altHeld)) style |= WsExTransparent; else style &= ~WsExTransparent;
             SetWindowLong(handle, GwlExStyle, style);
-            overlay.SetAltHint(clickThrough && altHeld);
+            overlay.SetAltHint(Opacity > 0 && petWidth > 0 && clickThrough && altHeld);
         }
 
         internal void OpenSettings(Drawing.Point screenPoint)
@@ -377,6 +377,7 @@ namespace WheekKeys
         internal void SetOpacityPercent(double percent)
         {
             Opacity = Math.Max(0, Math.Min(100, percent)) / 100;
+            RefreshPointerMode();
             settingsDirty = true;
         }
 
@@ -454,11 +455,25 @@ namespace WheekKeys
             SaveSettings();
         }
 
-        internal void SetAccessory(PetAccessories accessory, bool wear)
+        internal bool SetAccessory(PetAccessories accessory, bool wear)
         {
-            scene.Accessories = wear ? scene.Accessories | accessory : scene.Accessories & ~accessory;
+            PetAccessories previous = scene.Accessories;
+            scene.Accessories = wear ? previous | accessory : previous & ~accessory;
+            if (!SaveSettings()) { scene.Accessories = previous; return false; }
             peers.RefreshState();
-            SaveSettings();
+            return true;
+        }
+
+        internal bool SetShareActivity(bool value)
+        {
+            if (!peers.ShareActivityAvailable) return false;
+            if (peers.RoomPublic) { peers.ShareActivity = value; return true; }
+            bool previous = peers.PrivateShareActivity;
+            peers.ShareActivity = value;
+            if (SaveSettings()) return true;
+            if (value) peers.ShareActivity = previous;
+            else settingsDirty = true;
+            return false;
         }
 
         internal string SetCursorTheme(CursorTheme theme)
@@ -496,6 +511,7 @@ namespace WheekKeys
                 placement.Resize(viewport.Width, viewport.Height);
             }
             ((UIElement)Content).Visibility = petWidth > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (friends != null) RefreshPointerMode();
         }
 
         private sealed class MenuAction
@@ -619,6 +635,8 @@ namespace WheekKeys
                 PetAccessories accessories;
                 PetAccessoryCode.TryParse(values.Length > 15 ? values[15] : null, out accessories);
                 scene.Accessories = accessories;
+                bool privateShare;
+                peers.PrivateShareActivity = values.Length <= 17 || (bool.TryParse(values[17], out privateShare) && privateShare);
             }
             catch { PlaceAtDefaultPosition(); }
         }
@@ -637,7 +655,7 @@ namespace WheekKeys
                     bool.FalseString, keyCount.ToString(CultureInfo.InvariantCulture), clickCount.ToString(CultureInfo.InvariantCulture), nickname,
                     placement.IsDockedToTaskbar.ToString(), scene.Desk.Id, bool.FalseString,
                     Math.Round(Opacity * 100).ToString(CultureInfo.InvariantCulture), cursorTheme.Id,
-                    scene.Accessories.Encode(), SignText });
+                    scene.Accessories.Encode(), SignText, peers.PrivateShareActivity.ToString() });
                 if (File.Exists(settingsPath)) File.Replace(pending, settingsPath, null);
                 else File.Move(pending, settingsPath);
                 settingsDirty = false;

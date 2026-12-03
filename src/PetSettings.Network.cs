@@ -127,7 +127,17 @@ namespace WheekKeys
             controls.Children.Add(notice);
 
             shareSwitch = MakeSwitch(owner.Network.ShareActivity, delegate(bool value) {
-                if (!refreshingShareSwitch) owner.Network.ShareActivity = value;
+                if (refreshingShareSwitch) return;
+                if (!owner.SetShareActivity(value))
+                {
+                    formMessage = value ? "保存失败，动作分享未开启，请重试。" : "保存失败，动作分享已关闭，仅本次生效，将自动重试保存。";
+                    refreshingShareSwitch = true;
+                    shareSwitch.IsChecked = owner.Network.ShareActivity;
+                    refreshingShareSwitch = false;
+                }
+                else formMessage = null;
+                notice.Text = formMessage;
+                notice.Visibility = string.IsNullOrEmpty(formMessage) ? Visibility.Collapsed : Visibility.Visible;
             });
             controls.Children.Add(BuildToggleRow("同步按键和鼠标动作", shareSwitch));
             TextBlock privacyHint = Label(10, Muted);

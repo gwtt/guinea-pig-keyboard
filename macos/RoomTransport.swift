@@ -121,13 +121,15 @@ final class RoomTransport {
         }
     }
 
-    func publish(_ plaintext: String) {
-        guard Self.validPlaintext(plaintext) else { return }
-        queue.async {
-            guard self.running, self.ready, let token = self.encrypt(plaintext) else { return }
+    @discardableResult
+    func publish(_ plaintext: String) -> Bool {
+        guard Self.validPlaintext(plaintext) else { return false }
+        return queue.sync {
+            guard self.running, self.ready, self.socket != nil, let token = self.encrypt(plaintext) else { return false }
             var data = Self.field(Array(self.topic.utf8))
             data += Array(token.utf8)
             self.send(Self.packet(0x30, data), generation: self.generation)
+            return true
         }
     }
 
@@ -282,6 +284,7 @@ final class RoomTransport {
                 LocalPeers.decodedText(parts[2], limit: LocalPeers.signLimit) != nil
         }
         guard bytes.count <= 128 else { return false }
+        if parts.first == "WI1" { return LocalPeers.validInteraction(parts) }
         if parts.first == "WJ2" { return bytes.count == 36 }
         if parts.count == 5 && parts[0] == "WK1" {
             return parts.dropFirst().allSatisfy { !$0.isEmpty }

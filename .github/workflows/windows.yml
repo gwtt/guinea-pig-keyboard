@@ -24,6 +24,9 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - name: Check code map links
+        if: ${{ !inputs.release_tag || hashFiles('tools/codemap.cjs') != '' }}
+        run: node tools/codemap.cjs --check
       - name: Build
         shell: pwsh
         run: ./build.ps1
@@ -32,6 +35,16 @@ jobs:
         run: |
           ./tools/test-friend-network.ps1
           ./tools/test-pixel-skins.ps1
+      - name: Test mouth and sleep animations
+        if: ${{ !inputs.release_tag || hashFiles('tools/test-mouth-animation.ps1') != '' }}
+        shell: pwsh
+        run: |
+          ./tools/test-mouth-animation.ps1
+          ./tools/test-sleep-animation.ps1
+      - name: Test drawn prone animation
+        if: ${{ !inputs.release_tag || hashFiles('tools/test-drawn-prone.ps1') != '' }}
+        shell: pwsh
+        run: ./tools/test-drawn-prone.ps1
       - name: Upload executable
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -52,7 +65,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || '' }}
         run: bash macos/build.sh "$RELEASE_TAG"
       - name: Run Apple Silicon app from zip
-        run: bash macos/test-package.sh dist/WheekKeys-macOS.zip
+        run: bash macos/test-package.sh dist/WheekKeys-macOS.zip arm64
       - name: Save rendered Mac preview
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -78,7 +91,7 @@ jobs:
         with:
           name: WheekKeys-macOS
       - name: Run Intel app from zip
-        run: bash macos/test-package.sh WheekKeys-macOS.zip
+        run: bash macos/test-package.sh WheekKeys-macOS.zip x86_64
 
   release:
     if: >-

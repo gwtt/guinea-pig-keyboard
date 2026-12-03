@@ -13,6 +13,7 @@ final class LocalPeers {
 
     struct Peer {
         var skin: String
+        fileprivate var networkSkin: String
         var accessories: PetAccessories = []
         var keys: UInt64
         var clicks: UInt64
@@ -23,11 +24,13 @@ final class LocalPeers {
         var sharingActivity = false
         fileprivate var hasAppearance = false
         fileprivate var actionSequence: UInt64 = 0
+        fileprivate var interactionSequence: UInt64 = 0
         fileprivate var actions: [(action: Action, time: TimeInterval)] = []
         private var nextActionAt: TimeInterval = 0
 
         init(skin: String, keys: UInt64, clicks: UInt64, seen: TimeInterval) {
             self.skin = skin
+            self.networkSkin = skin
             self.keys = keys
             self.clicks = clicks
             self.seen = seen
@@ -50,6 +53,21 @@ final class LocalPeers {
         }
     }
 
+    struct InteractionSender {
+        private var sequence: UInt64 = 0
+        fileprivate var nextAllowed: [String: TimeInterval] = [:]
+
+        mutating func send(from sender: String, to target: String, kind: String, now: TimeInterval,
+                           publish: (String) -> Bool) -> Bool {
+            guard kind == "poke" || kind == "feed", sequence < UInt64(Int64.max),
+                  now >= (nextAllowed[target] ?? 0),
+                  publish("WI1|\(sender)|\(target)|\(sequence + 1)|\(kind)") else { return false }
+            sequence += 1
+            nextAllowed[target] = now + 1.2
+            return true
+        }
+    }
+
     private static let actionLifetime: TimeInterval = 0.8
     private static let actionBatchLimit = 12
     private static let actionQueueLimit = 64
@@ -68,6 +86,9 @@ final class LocalPeers {
     var nickname: (() -> String)?
     var signText = ""
     var onUpdate: (() -> Void)?
+    var onInteraction: ((String, String) -> Void)?
+    private var interactionSender = InteractionSender()
+    private var receivedInteractions: [(name: String, kind: String)] = []
     private var sharePrivateActivity = true
     private var sharePublicActivity = false
     var shareActivity: Bool {
@@ -104,6 +125,11 @@ final class LocalPeers {
         return peers[id]?.takeAction(now: ProcessInfo.processInfo.systemUptime)
     }
 
+    func trySendInteraction(to target: String, kind: String) -> Bool {
+        guard let room, roomConnected, target == "*" ? !peers.isEmpty : peers[target] != nil else { return false }
+        return interactionSender.send(from: session, to: target, kind: kind, now: ProcessInfo.processInfo.systemUptime,
+                                      publish: room.publish)
+    }
 
     func startRoom(_ code: String, hosting: Bool = false, isPublic: Bool = false, expectedHost: String? = nil) -> Bool {
         guard let normalized = RoomTransport.normalizeCode(code) else { return false }
@@ -141,6 +167,8 @@ final class LocalPeers {
 
     private func clearPeers() {
         pendingActions.removeAll(keepingCapacity: true)
+        receivedInteractions.removeAll(keepingCapacity: true)
+        interactionSender.nextAllowed.removeAll(keepingCapacity: true)
         refreshState()
         guard !peers.isEmpty else { return }
         peers.removeAll()
@@ -168,7 +196,7 @@ final class LocalPeers {
         if let control = membership.nextPacket(now: now) { room.publish(control) }
         if let directory = directory {
             let name = nickname?() ?? ""
-            let ownerName = name.isEmpty ? PetSkin.named(payload?().0).name : name
+            let ownerName = name.isEmpty ? Self.roomAppearance(payload?().0).name : name
             directory.advertise(now: now, code: code, host: session, count: membership.count, nickname: ownerName)
         }
         guard membership.joined else {
@@ -187,14 +215,24 @@ final class LocalPeers {
         let remaining = Self.unexpired(peers, now: now).filter { membership.contains($0.key) }
         if remaining.count != peers.count {
             peers = remaining
+            interactionSender.nextAllowed = interactionSender.nextAllowed.filter { $0.key == "*" || remaining[$0.key] != nil }
             changed = true
+        }
+        if !receivedInteractions.isEmpty {
+            let event = receivedInteractions.removeFirst()
+            onInteraction?(event.name, event.kind)
         }
         if changed || peers.values.contains(where: { !$0.actions.isEmpty }) { onUpdate?() }
     }
 
     private func accept(_ bytes: [UInt8], now: TimeInterval) -> Bool {
         let count = peers.count
-        let accepted = Self.apply(bytes: bytes, ownID: session, now: now, peers: &peers)
+        var received: (name: String, kind: String)?
+        let accepted = Self.apply(bytes: bytes, ownID: session, now: now, peers: &peers) { received = ($0, $1) }
+        if let received {
+            if receivedInteractions.count == 32 { receivedInteractions.removeFirst() }
+            receivedInteractions.append(received)
+        }
         if peers.count > count { refreshState() }
         return accepted
     }
@@ -227,7 +265,8 @@ final class LocalPeers {
     }
 
     @discardableResult
-    static func apply(bytes: [UInt8], ownID: String, now: TimeInterval, peers: inout [String: Peer]) -> Bool {
+    static func apply(bytes: [UInt8], ownID: String, now: TimeInterval, peers: inout [String: Peer],
+                      onInteraction: ((String, String) -> Void)? = nil) -> Bool {
         guard bytes.count <= signPacketLimit, let message = String(bytes: bytes, encoding: .ascii),
               bytes.count <= 128 || message.hasPrefix("WB1|") else { return false }
         let fields = message.split(separator: "|", omittingEmptySubsequences: false)
@@ -236,6 +275,7 @@ final class LocalPeers {
         if fields[0] == "WK1" {
             guard let state = parseState(fields, now: now), peers[id] != nil || peers.count < 64 else { return false }
             var peer = peers[id] ?? state
+            peer.networkSkin = state.skin
             if !peer.hasAppearance { peer.skin = state.skin }
             peer.keys = state.keys
             peer.clicks = state.clicks
@@ -256,7 +296,10 @@ final class LocalPeers {
             peer.accessories = selection
         case "WS1":
             guard fields.count == 4, fields[3] == "0" || fields[3] == "1" else { return false }
-            if let skin = PetSkin.find(String(fields[2])), !skin.isCustom {
+            if fields[2].hasPrefix("wheek-") {
+                peer.skin = peer.networkSkin
+                peer.hasAppearance = false
+            } else if let skin = PetSkin.find(String(fields[2])) {
                 peer.skin = skin.id
                 peer.hasAppearance = true
             }
@@ -264,6 +307,12 @@ final class LocalPeers {
             peer.sharingActivity = fields[3] == "1"
             if !peer.sharingActivity { peer.clearActions() }
             peer.seen = now
+        case "WI1":
+            guard validInteraction(fields), fields[2] == ownID || fields[2] == "*",
+                  let sequence = count(fields[3]), sequence > peer.interactionSequence else { return false }
+            peer.interactionSequence = sequence
+            let name = peer.nickname.isEmpty ? PetSkin.named(peer.skin).name : peer.nickname
+            onInteraction?(name, String(fields[4]))
         case "WA1":
             guard fields.count == 4, peer.sharingActivity, let sequence = count(fields[2]),
                   sequence > peer.actionSequence, let actions = parseActions(fields[3]) else { return false }
@@ -285,11 +334,16 @@ final class LocalPeers {
         return "WN1|\(session)|\(Data(value.utf8).base64EncodedString())"
     }
 
-    private func statePackets() -> [String] {
+    static func roomAppearance(_ id: String?) -> PetSkin {
+        let skin = PetSkin.named(id)
+        return skin.isCustom ? PetSkin.named(skin.appearanceNetworkID) : skin
+    }
+
+    func statePackets() -> [String] {
         guard let (skinID, keys, clicks, accessories) = payload?() else { return [] }
-        let skin = PetSkin.named(skinID)
+        let skin = Self.roomAppearance(skinID)
         return ["WK1|\(session)|\(skin.networkID)|\(keys)|\(clicks)",
-                "WS1|\(session)|\(skin.appearanceNetworkID)|\(shareActivity ? "1" : "0")",
+                "WS1|\(session)|\(skin.id)|\(shareActivity ? "1" : "0")",
                 "WE1|\(session)|\(accessories.rawValue)", nicknamePacket(),
                 "WB1|\(session)|\(Data(signText.utf8).base64EncodedString())"]
     }
@@ -321,6 +375,12 @@ final class LocalPeers {
 
     private static func validID(_ value: Substring) -> Bool {
         RoomMembership.validID(value)
+    }
+
+    static func validInteraction(_ fields: [Substring]) -> Bool {
+        guard fields.count == 5, fields[0] == "WI1", validID(fields[1]), fields[2] == "*" || validID(fields[2]),
+              let sequence = count(fields[3]), sequence > 0 else { return false }
+        return fields[4] == "poke" || fields[4] == "feed"
     }
 
     static func count(_ value: Substring) -> UInt64? {
