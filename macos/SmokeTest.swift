@@ -222,12 +222,32 @@ import AppKit
                  NetworkKeyCodes.scan(for: 110) == 349)
     print("Verified cross-platform activity packets, key codes, pause and expiry")
     _ = NSApplication.shared
+    let atlas = PanelCoatAtlas.shared
+    precondition(PetSkin.all.count == 22 && PetSkin.all.allSatisfy { atlas.tile(for: $0) != nil }, "Panel atlas does not cover all built-in coats")
+    let missingAtlas = PanelCoatAtlas(image: nil)
+    for index in [0, 7, 14, 21] {
+        let skin = PetSkin.all[index]
+        precondition(missingAtlas.tile(for: skin) == nil && missingAtlas.portrait(skin, size: NSSize(width: 24, height: 25)) != nil, "Missing atlas fallback failed")
+    }
     let settings = PetSettingsViewController()
     let settingsView = settings.view
     func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { descendants($0) }
     }
-    guard let tabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 4 && $0.label(forSegment: 0) == "装扮" }) else {
+    func coatButtons() -> [NSButton] {
+        descendants(settingsView).compactMap { $0 as? NSButton }.filter { button in PetSkin.all.contains { $0.id == button.identifier?.rawValue } }
+    }
+    precondition(coatButtons().isEmpty, "Coat cards should be built only after current coat is known")
+    settings.refresh(skinID: "pixel-longhair-gold-white", scale: 0.6, showLabels: true, clickThrough: false,
+                     keys: 0, clicks: 0, peers: [], networkStatus: "", roomCode: nil, roomConnected: false, nickname: "")
+    precondition(coatButtons().count == 7 && coatButtons().contains { $0.identifier?.rawValue == "pixel-longhair-gold-white" && $0.image != nil })
+    guard let initialCategory = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 3 && $0.label(forSegment: 0) == "短毛" }) else { fatalError("Skin categories missing") }
+    let firstImage = coatButtons().first { $0.identifier?.rawValue == "pixel-longhair-gold-white" }?.image
+    initialCategory.selectedSegment = 2; initialCategory.sendAction(initialCategory.action, to: initialCategory.target)
+    precondition(coatButtons().count == 8)
+    initialCategory.selectedSegment = 1; initialCategory.sendAction(initialCategory.action, to: initialCategory.target)
+    precondition(coatButtons().first { $0.identifier?.rawValue == "pixel-longhair-gold-white" }?.image === firstImage, "Coat image cache was not reused")
+    guard let tabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 3 && $0.label(forSegment: 0) == "装扮" }) else {
         fatalError("Settings tabs missing")
     }
     precondition(tabs.selectedSegment == 0, "Settings must start on pet tab")
@@ -265,6 +285,11 @@ import AppKit
     let previewViews = descendants(settingsView).compactMap { $0 as? PetView }
     precondition(previewViews.count == 2 && previewViews.allSatisfy { $0.signText == "原来的牌子" })
     guard let appearanceTabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 5 }) else { fatalError("Appearance tabs missing") }
+    guard let cursorTheme = CursorTheme.all.first(where: { $0.id != "system" }),
+          let cursorPreview = controls.last(where: { $0.identifier?.rawValue == cursorTheme.id }) else { fatalError("Cursor choice missing") }
+    precondition(cursorPreview.image == nil, "Hidden cursor previews should load on demand")
+    appearanceTabs.selectedSegment = 3; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
+    precondition(cursorPreview.image != nil, "Cursor preview did not load")
     appearanceTabs.selectedSegment = 4; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
     signInput.stringValue = "草稿"
     settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
@@ -387,15 +412,37 @@ import AppKit
     precondition(descendants(settingsView).compactMap { $0 as? NSButton }.filter { ($0.identifier?.rawValue ?? "").hasPrefix("pixel-longhair-") }.count == 7)
     category.selectedSegment = 2; category.sendAction(category.action, to: category.target)
     precondition(descendants(settingsView).compactMap { $0 as? NSButton }.filter { ($0.identifier?.rawValue ?? "").hasPrefix("prone-") }.count == 8)
-    precondition(tabs.segmentCount == 4 && tabs.label(forSegment: 3) == "更多")
-    tabs.selectedSegment = 3
-    tabs.sendAction(tabs.action, to: tabs.target)
-    let groupCode = descendants(settingsView).compactMap { $0 as? NSImageView }.first { $0.accessibilityLabel() == "QQ 群二维码" }
-    precondition(groupCode?.isHiddenOrHasHiddenAncestor == false && groupCode?.image?.isValid == true,
-                 "QQ 群页面缺少二维码")
-    tabs.selectedSegment = 2
-    tabs.sendAction(tabs.action, to: tabs.target)
-    precondition(groupCode?.isHiddenOrHasHiddenAncestor == true)
+    precondition(tabs.segmentCount == 3)
+    guard let about = controls.first(where: { $0.title == "关于" }),
+          let support = controls.first(where: { $0.title == "爱发电支持" }),
+          let qq = controls.first(where: { $0.title == "QQ 群" }),
+          let quit = controls.first(where: { $0.title == "退出桌宠" }) else { fatalError("Panel controls missing") }
+    precondition(settings.groupCode.image == nil, "QQ code should load on demand")
+    settings.loadGroupCode()
+    precondition(settings.groupCode.image?.isValid == true)
+    var quitCount = 0
+    settings.onQuit = { quitCount += 1 }
+    quit.sendAction(quit.action, to: quit.target)
+    precondition(quitCount == 1)
+    let initialHeight = settingsView.frame.height
+    var resized: [NSSize] = []
+    settings.onContentSizeChange = { resized.append($0) }
+    about.sendAction(about.action, to: about.target)
+    precondition(!support.isHiddenOrHasHiddenAncestor && !qq.isHiddenOrHasHiddenAncestor && !quit.isHiddenOrHasHiddenAncestor)
+    precondition(settingsView.frame.height < initialHeight && !resized.isEmpty)
+    about.sendAction(about.action, to: about.target)
+    for index in 0..<3 {
+        tabs.selectedSegment = index; tabs.sendAction(tabs.action, to: tabs.target)
+        settingsView.layoutSubtreeIfNeeded()
+        precondition([support, qq, quit].allSatisfy { !$0.isHiddenOrHasHiddenAncestor })
+        guard let pageScroll = settingsView.subviews.compactMap({ $0 as? NSScrollView }).first else { fatalError("Page scroll missing") }
+        let scrollBounds = settingsView.convert(pageScroll.bounds, from: pageScroll)
+        for button in [support, qq, quit] {
+            let buttonBounds = settingsView.convert(button.bounds, from: button)
+            precondition(settingsView.bounds.contains(buttonBounds) && !buttonBounds.intersects(scrollBounds), "Footer overlaps content")
+        }
+        precondition(resized.last == settingsView.frame.size, "Popover size callback is stale")
+    }
     guard let createPrivate = controls.first(where: { $0.accessibilityLabel() == "创建私密房间" }),
           let createPublic = controls.first(where: { $0.accessibilityLabel() == "创建公开房间" }) else {
         fatalError("Room creation controls missing")

@@ -10,6 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace WheekKeys
@@ -77,15 +78,17 @@ namespace WheekKeys
             controls.Children.Add(state);
 
             var lobbyTitle = Heading("房间大厅");
-            lobbyTitle.Margin = new Thickness(0, 0, 0, 11);
+            lobbyTitle.Margin = new Thickness(0, 0, 0, 5);
             lobby.Children.Add(lobbyTitle);
             lobby.Children.Add(lobbyColumns);
             discoveryStatus.TextWrapping = TextWrapping.Wrap;
             retryDirectory = ActionButton("重试", Paper2, delegate { StopRoomDiscovery(); RefreshRoomDiscovery(); });
             retryDirectory.HorizontalAlignment = HorizontalAlignment.Left;
             retryDirectory.Margin = new Thickness(0, 6, 0, 0);
-            var listing = new StackPanel { MinHeight = 68, Children = { discoveryStatus, retryDirectory, publicRooms } };
-            lobbyColumns.Children.Add(Card("公开房间", listing));
+            var listing = new StackPanel { Children = { discoveryStatus, retryDirectory, publicRooms } };
+            var directoryCard = Card("公开房间", listing);
+            directoryCard.VerticalAlignment = VerticalAlignment.Top;
+            lobbyColumns.Children.Add(directoryCard);
             var roomActions = new StackPanel();
             lobbyColumns.Children.Add(roomActions);
             DockPanel join = new DockPanel();
@@ -117,14 +120,15 @@ namespace WheekKeys
             join.Children.Add(new Border { Child = field, BorderBrush = Line, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 0, 3, 0), Background = CardBg });
             roomActions.Children.Add(Card("凭码加入房间", join));
+            var choices = new UniformGrid { Rows = 1, Margin = new Thickness(-2, 5, -2, 0) };
+            roomActions.Children.Add(choices);
             foreach (bool publicRoom in new[] { false, true })
             {
                 bool isPublic = publicRoom;
                 Button button = ActionButton(isPublic ? "创建公开房间" : "创建私密房间", isPublic ? SageSoft : CardBg,
                     delegate { EnterRoom(RoomTransport.CreateCode(), true, isPublic, null); });
-                button.Margin = new Thickness(0, 8, 0, 0);
-                button.Height = 38;
-                roomActions.Children.Add(button);
+                button.Margin = new Thickness(2, 0, 2, 0);
+                choices.Children.Add(button);
             }
             controls.Children.Add(lobby);
             invitation.Margin = new Thickness(0, 8, 0, 1);
@@ -440,9 +444,25 @@ namespace WheekKeys
             AutomationProperties.SetName(label, exact);
         }
 
+        private const int PortraitWidth = 72, PortraitHeight = 64, PortraitColumns = 8;
+        private static readonly Lazy<BitmapSource> PortraitSheet = new Lazy<BitmapSource>(delegate { return LoadSettingsImage("pixel-panel-coats.png"); });
+        private static readonly ImageSource[] PanelPortraits = new ImageSource[PetSkin.All.Length];
+
         private static ImageSource Portrait(PetSkin skin)
         {
-            return PixelPetScene.Portrait(skin);
+            int index = Array.IndexOf(PetSkin.All, skin);
+            var sheet = PortraitSheet.Value;
+            if (index < 0 || sheet == null || sheet.PixelWidth != PortraitColumns * PortraitWidth ||
+                sheet.PixelHeight < (index / PortraitColumns + 1) * PortraitHeight)
+                return PixelPetScene.Portrait(skin);
+            if (PanelPortraits[index] == null)
+            {
+                var tile = new CroppedBitmap(sheet, new Int32Rect(index % PortraitColumns * PortraitWidth,
+                    index / PortraitColumns * PortraitHeight, PortraitWidth, PortraitHeight));
+                tile.Freeze();
+                PanelPortraits[index] = tile;
+            }
+            return PanelPortraits[index];
         }
 
         private static Grid RosterGrid()

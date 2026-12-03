@@ -388,6 +388,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 guard let self, self.clickThrough != value else { return }
                 self.toggleClickThrough()
             }
+            created.onDesktopShown = { [weak self] in self?.refreshLoginAtStartup() }
             created.onLoginAtStartupChange = { [weak self] value in
                 do { try LoginAtStartup.setEnabled(value) }
                 catch {
@@ -446,13 +447,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             popover.animates = true
             popover.contentViewController = created
             popover.contentSize = created.view.frame.size
+            created.onContentSizeChange = { [weak popover] size in popover?.contentSize = size }
             settingsPopover = popover
         }
         guard let controller = settingsController else { return }
         controller.setSignEditor(peers.signText)
         checkForUpdate()
         refreshUpdateButton()
-        refreshLoginAtStartup()
         refreshSettings()
         let source: NSView = anchor ?? pet
         settingsPopover?.show(relativeTo: source.bounds, of: source, preferredEdge: source is NSStatusBarButton ? .minY : .maxY)

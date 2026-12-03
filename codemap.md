@@ -8,7 +8,7 @@ Windows 使用 C# 和 WPF，macOS 使用 Swift 和 AppKit。两端共用仓库�
 | --- | --- | --- |
 | 启动和退出 | `Program.Main` 启动应用，`PetWindow` 创建场景、托盘和定时器，在窗口关闭时保存设置并释放输入和联机资源。[App.cs](src/App.cs) | `WheekKeysApp.main` 启动应用，`AppDelegate.applicationDidFinishLaunching` 恢复设置、创建面板并绑定输入与联机回调。[main.swift](macos/main.swift) |
 | 调整大小、拖动、鼠标穿透 | `PetWindow.ApplySize` 调整场景视口，`WindowPlacement` 处理工作区、拖动和吸附。[App.cs](src/App.cs) · [WindowPlacement.cs](src/WindowPlacement.cs) | `AppDelegate.resizeWindow` 和 `updateWindowAppearance` 更新面板大小、透明度和鼠标响应。[main.swift](macos/main.swift) |
-| 加设置项 | 装扮、桌面、房间和更多从[面板导航](src/PetSettings.Panel.cs)进入。毛色和饰品选择、[独立预览与告示牌草稿](src/PetSettings.Preview.cs)经 `PetWindow` 改状态。读写入口是 `RestoreSettings` 和 `SaveSettings`。[PetSettings.cs](src/PetSettings.cs) · [App.cs](src/App.cs) | `PetSettingsViewController` 通过回调交给 `AppDelegate`，后者更新场景和 `UserDefaults`。[PetSettings.swift](macos/PetSettings.swift) · [main.swift](macos/main.swift) |
+| 加设置项 | 装扮、桌面、房间、关于及底部常驻的爱发电、QQ 群和退出入口从[面板导航](src/PetSettings.Panel.cs)进入。毛色和饰品选择、[独立预览与告示牌草稿](src/PetSettings.Preview.cs)经 `PetWindow` 改状态。读写入口是 `RestoreSettings` 和 `SaveSettings`。[PetSettings.cs](src/PetSettings.cs) · [App.cs](src/App.cs) | `PetSettingsViewController` 通过回调交给 `AppDelegate`，后者更新场景和 `UserDefaults`。[PetSettings.swift](macos/PetSettings.swift) · [main.swift](macos/main.swift) |
 | 开机自启和版本更新 | 注册项和更新逻辑分别在 [StartupRegistration.cs](src/StartupRegistration.cs) 和 [AppUpdater.cs](src/AppUpdater.cs)。 | 自启入口是 `LoginAtStartup`，[版本检查](macos/PetUpdateChecker.swift)读取官方发布信息，[安装器](macos/MacUpdateInstaller.swift)校验安装包、替换应用并在启动失败时回退。[main.swift](macos/main.swift) · [PetSettings.swift](macos/PetSettings.swift) |
 
 Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算，第 6、12 槽保留给旧版，第 15 槽存饰品，第 16 槽存告示牌，第 17 槽存私密房间的动作分享偏好。Mac 的对应键是 `shareActivity`。新增字段时在末尾追加，验证旧档缺字段时的默认值、新档重启和写入失败后的界面状态。[Windows 旧档和写入失败测试](tools/PixelSkinSmokeTest.cs)
@@ -24,7 +24,7 @@ Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算�
 
 - 新增毛色先查两端 `PetSkin` 的内置 ID、旧 ID 别名、姿势和联机 ID。Windows 在 `PixelPetScene` 选绘制路径，正面像素外观与手绘趴姿的眼睛、饰品定位分开。Mac 从 `PetView.draw` 查对应姿势。[Windows 登记](src/PetSkin.cs) · [场景](src/PixelPetScene.cs) · [像素眼睛与饰品](src/EyeArt.cs) · [手绘趴姿](src/DrawnProneArt.cs) · [macOS 登记](macos/PetSkin.swift) · [Mac 绘制](macos/PetView.swift)
 - 加饰品可沿墨镜走一遍。Windows 从 `BuildAccessoriesCard` 到 `SetAccessory`，Mac 从 `changeAccessories` 到 `onAccessoriesChange`。两端的 `PetAccessories` 将组合编码给存档和房间消息 `WE1`。当前解码只接受 0–3，增加新位时要验证旧客户端能显示哪些已有饰品。[Windows 编码](src/PetAccessories.cs) · [设置](src/PetSettings.cs) · [保存](src/App.cs) · [Mac 编码](macos/PetSkin.swift) · [设置](macos/PetSettings.swift) · [保存](macos/main.swift)
-- 装扮和托盘提供 22 款内置毛色。选过外部外观的旧存档回退到三花。好友发来的旧外观编号按联机基础毛色显示。
+- 装扮和托盘提供 22 款内置毛色。面板从[毛色缩略图集](assets/pixel/panel-coats.png)按内置顺序取图，每行八格，每格 72 × 64 像素。更换毛色素材后，先构建 Windows 客户端，再运行[图集生成脚本](tools/render-panel-coats.ps1)更新双端共用的图片。选过外部外观的旧存档回退到三花。好友发来的旧外观编号按联机基础毛色显示。
 
 ## 键鼠皮肤与系统指针
 

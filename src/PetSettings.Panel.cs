@@ -24,16 +24,20 @@ namespace WheekKeys
         private readonly StackPanel previewNameEditor = new StackPanel(), identity = new StackPanel();
         private readonly PixelPetScene previewScene = new PixelPetScene(false);
         private readonly DispatcherTimer noticeTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        private ScrollViewer outfitScroll, moreScroll;
+        private ScrollViewer outfitScroll, aboutScroll;
         private bool syncingOwner;
         private ToggleButton labelsSwitch, passSwitch;
+        private Grid groupOverlay;
+        private Button groupButton, groupDone;
+        private Image groupCode;
         private Border sceneCard;
         private Viewbox sceneBox;
         private Grid stage;
         private Button restore, saveSign;
         private TextBlock brand;
-        private RadioButton outfitTab, coatTab, moreTab;
+        private RadioButton outfitTab, coatTab, aboutTab;
         private UIElement desktopControls;
+        private double panelLayoutWidth;
         private string currentPage, currentSection, draftPreview;
 
         private static TextBlock Heading(string text)
@@ -56,6 +60,7 @@ namespace WheekKeys
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             layout.RowDefinitions.Add(new RowDefinition());
+            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             layout.Children.Add(BuildToolbar());
             foreach (string name in new[] { "毛色", "饰品", "键鼠", "指针", "告示牌" })
             {
@@ -63,7 +68,7 @@ namespace WheekKeys
                 if (name == "毛色") coatTab = tab;
                 sectionBar.Children.Add(tab);
             }
-            sectionStrip = new Border { Margin = new Thickness(16, 8, 16, 0), BorderBrush = Line,
+            sectionStrip = new Border { Margin = new Thickness(12, 3, 12, 0), BorderBrush = Line,
                 BorderThickness = new Thickness(0, 0, 0, 1), Child = sectionBar };
             Grid.SetRow(sectionStrip, 1);
             layout.Children.Add(sectionStrip);
@@ -73,20 +78,24 @@ namespace WheekKeys
             sections.Add("指针", BuildCursorThemesCard());
             sections.Add("告示牌", BuildSignEditor());
             foreach (UIElement section in sections.Values) editors.Children.Add(section);
-            desktopControls = BuildDesktop();
-            editors.Children.Add(desktopControls);
             sceneCard = BuildPreview();
             workbench.Children.Add(sceneCard);
             workbench.Children.Add(editors);
             outfitScroll = Scroller(workbench);
-            moreScroll = Scroller(BuildMore());
-            foreach (FrameworkElement page in new FrameworkElement[] { outfitScroll, networkPage, moreScroll })
+            aboutScroll = Scroller(BuildAbout());
+            foreach (FrameworkElement page in new FrameworkElement[] { outfitScroll, networkPage, aboutScroll })
             {
-                page.Margin = new Thickness(15, 12, 15, 14);
+                page.Margin = new Thickness(12, 7, 12, 8);
                 page.VerticalAlignment = VerticalAlignment.Stretch;
                 Grid.SetRow(page, 2);
                 layout.Children.Add(page);
             }
+            var footer = BuildCoreActions();
+            Grid.SetRow(footer, 3);
+            layout.Children.Add(footer);
+            groupOverlay = BuildGroupOverlay();
+            Grid.SetRowSpan(groupOverlay, 3);
+            layout.Children.Add(groupOverlay);
             return new Border { Background = Paper, CornerRadius = new CornerRadius(15), Padding = new Thickness(0),
                 BorderBrush = Line, BorderThickness = new Thickness(1, 1, 1, 3), Margin = new Thickness(5), Child = layout };
         }
@@ -117,8 +126,8 @@ namespace WheekKeys
             Grid.SetColumn(nav, 1);
             bar.Children.Add(nav);
             var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            moreTab = NavigationTab("更多", "settingsPages", SelectPage);
-            right.Children.Add(moreTab);
+            aboutTab = NavigationTab("关于", "settingsPages", SelectPage);
+            right.Children.Add(aboutTab);
             var close = ActionButton("×", CardBg, Close);
             close.Width = 32;
             close.Height = 31;
@@ -130,7 +139,7 @@ namespace WheekKeys
             Grid.SetColumn(right, 2);
             bar.Children.Add(right);
             return new Border { CornerRadius = new CornerRadius(14, 14, 0, 0), BorderThickness = new Thickness(0, 0, 0, 1),
-                BorderBrush = Line, Padding = new Thickness(12, 11, 12, 11), Child = bar,
+                BorderBrush = Line, Padding = new Thickness(11, 5, 11, 5), Child = bar,
                 Background = new LinearGradientBrush(Color.FromRgb(221, 255, 240), Color.FromRgb(255, 249, 222), 8) };
         }
 
@@ -160,10 +169,16 @@ namespace WheekKeys
         private void SelectPage(string page)
         {
             if (currentPage == "房间" && page != currentPage) StopRoomDiscovery();
+            if (groupOverlay != null) groupOverlay.Visibility = Visibility.Collapsed;
             currentPage = page;
+            if (page == "桌面" && desktopControls == null)
+            {
+                desktopControls = BuildDesktop();
+                editors.Children.Add(desktopControls);
+            }
             sectionStrip.Visibility = page == "装扮" ? Visibility.Visible : Visibility.Collapsed;
             outfitScroll.Visibility = page == "装扮" || page == "桌面" ? Visibility.Visible : Visibility.Collapsed;
-            moreScroll.Visibility = page == "更多" ? Visibility.Visible : Visibility.Collapsed;
+            aboutScroll.Visibility = page == "关于" ? Visibility.Visible : Visibility.Collapsed;
             networkPage.Visibility = page == "房间" ? Visibility.Visible : Visibility.Collapsed;
             SelectSection(currentSection);
             if (page == "房间") RefreshActivity();
@@ -171,10 +186,11 @@ namespace WheekKeys
 
         private void SelectSection(string section)
         {
+            SizeToContent = SizeToContent.Height;
             currentSection = section;
             foreach (var pair in sections)
                 pair.Value.Visibility = currentPage == "装扮" && section == pair.Key ? Visibility.Visible : Visibility.Collapsed;
-            desktopControls.Visibility = currentPage == "桌面" ? Visibility.Visible : Visibility.Collapsed;
+            if (desktopControls != null) desktopControls.Visibility = currentPage == "桌面" ? Visibility.Visible : Visibility.Collapsed;
             outfitScroll.ScrollToTop();
             ReflowPanel();
         }
@@ -191,18 +207,22 @@ namespace WheekKeys
             var next = (FrameworkElement)grid.Children[1];
             Grid.SetColumn(next, compact ? 0 : 1);
             Grid.SetRow(next, compact ? 1 : 0);
-            next.Margin = compact ? new Thickness(0, 10, 0, 0) : new Thickness(12, 0, 0, 0);
+            next.Margin = compact ? new Thickness(0, 6, 0, 0) : new Thickness(8, 0, 0, 0);
         }
 
         private void ReflowPanel()
         {
-            bool compact = (ActualWidth > 0 ? ActualWidth : Width) < 570;
+            double width = ActualWidth > 0 ? ActualWidth : Width;
+            panelLayoutWidth = width;
+            bool compact = width < 530;
             bool sign = currentPage == "装扮" && currentSection == "告示牌";
-            brand.Visibility = (ActualWidth > 0 ? ActualWidth : Width) < 470 ? Visibility.Collapsed : Visibility.Visible;
-            ArrangePair(workbench, compact, sign ? 1.3 : 0.94, 1);
+            brand.Visibility = width < 445 ? Visibility.Collapsed : Visibility.Visible;
+            skinGrid.Columns = compact ? 3 : 4;
+            ArrangePair(workbench, compact, sign ? 1.12 : 0.7, 1);
             ArrangePair(lobbyColumns, compact, 1.15, 1);
-            ArrangePair(moreColumns, compact, 1, 0.9);
-            stage.Height = compact ? (sign ? 163 : 142) : (sign ? 224 : 200);
+            bool coat = currentPage == "装扮" && currentSection == "毛色";
+            stage.Height = currentPage == "桌面" ? (compact ? 118 : 194)
+                : sign ? (compact ? 128 : 148) : coat ? (compact ? 112 : 137) : 110;
             var signEditor = (Border)sections["告示牌"];
             ((StackPanel)signEditor.Child).VerticalAlignment = VerticalAlignment.Center;
             signEditor.MinHeight = sign && !compact ? stage.Height + 2 : 0;
@@ -241,34 +261,83 @@ namespace WheekKeys
             return content;
         }
 
-        private readonly Grid moreColumns = new Grid();
-
-        private UIElement BuildMore()
+        private UIElement BuildAbout()
         {
-            var actions = new StackPanel();
-            string version = typeof(PetSettings).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
-            var versionLabel = Label(12, Muted);
-            versionLabel.Text = "v" + version;
-            actions.Children.Add(versionLabel);
+            var info = new DockPanel();
+            Button feedback = ActionButton("反馈问题", CardBg, owner.OpenFeedback);
+            DockPanel.SetDock(feedback, Dock.Right);
+            info.Children.Add(feedback);
             installUpdate = ActionButton("更新到最新版本", Accent, async delegate { await owner.InstallUpdateAsync(); });
             AutomationProperties.SetAutomationId(installUpdate, "install-update");
-            actions.Children.Add(installUpdate);
-            actions.Children.Add(updateStatus);
-            actions.Children.Add(Divider());
-            actions.Children.Add(ActionButton("反馈问题", Paper2, owner.OpenFeedback));
-            var support = ActionButton("爱发电支持", Paper2, delegate { PetWindow.OpenLink("https://afdian.com/a/guinea_pig_garden", "爱发电"); });
-            support.Margin = new Thickness(0, 6, 0, 6);
-            actions.Children.Add(support);
+            DockPanel.SetDock(installUpdate, Dock.Right);
+            installUpdate.Margin = new Thickness(4, 0, 4, 0);
+            info.Children.Add(installUpdate);
+            var version = Label(12, Muted);
+            version.Text = "v" + typeof(PetSettings).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
+            info.Children.Add(version);
+            return CardFrame(new StackPanel { Children = { info, updateStatus } });
+        }
+
+        private Border BuildCoreActions()
+        {
+            var buttons = new UniformGrid { Rows = 1 };
+            var support = ActionButton("爱发电支持", BrushFrom(255, 229, 162),
+                delegate { PetWindow.OpenLink("https://afdian.com/a/guinea_pig_garden", "爱发电"); });
+            support.BorderBrush = BrushFrom(222, 179, 91);
+            AutomationProperties.SetAutomationId(support, "support");
+            groupButton = ActionButton("QQ 群", SageSoft, delegate {
+                if (groupOverlay.Visibility == Visibility.Visible) HideGroupCode();
+                else
+                {
+                    if (groupCode.Source == null) groupCode.Source = LoadSettingsImage("qq-group.png");
+                    groupOverlay.Visibility = Visibility.Visible;
+                    groupDone.Focus();
+                }
+            });
+            AutomationProperties.SetAutomationId(groupButton, "qq-group");
             var exit = ActionButton("退出桌宠", CardBg, owner.Close);
             ((TextBlock)exit.Content).Foreground = Danger;
+            exit.BorderBrush = BrushFrom(232, 192, 187);
             AutomationProperties.SetAutomationId(exit, "exit");
-            actions.Children.Add(exit);
-            moreColumns.Children.Add(Card("关于", actions));
-            var code = new Image { Source = LoadSettingsImage("qq-group.png"), Stretch = Stretch.Uniform, Width = 145, Height = 145 };
-            AutomationProperties.SetName(code, "QQ 群二维码");
-            moreColumns.Children.Add(Card("QQ 交流群", code));
-            moreColumns.VerticalAlignment = VerticalAlignment.Top;
-            return moreColumns;
+            foreach (Button item in new[] { support, groupButton, exit })
+            {
+                item.Height = 33;
+                item.Margin = new Thickness(3, 0, 3, 0);
+                ((TextBlock)item.Content).FontWeight = FontWeights.SemiBold;
+                ((TextBlock)item.Content).FontSize = 13;
+                buttons.Children.Add(item);
+            }
+            return new Border { Child = buttons, Padding = new Thickness(9, 6, 9, 7), BorderBrush = Line,
+                BorderThickness = new Thickness(0, 1, 0, 0), Background = Paper2, CornerRadius = new CornerRadius(0, 0, 13, 13) };
+        }
+
+        private Grid BuildGroupOverlay()
+        {
+            groupCode = new Image { Stretch = Stretch.Uniform, Width = 148, MaxHeight = 148 };
+            AutomationProperties.SetName(groupCode, "QQ 群二维码");
+            groupDone = ActionButton("×", CardBg, HideGroupCode);
+            AutomationProperties.SetName(groupDone, "收起二维码");
+            groupDone.Width = 27;
+            groupDone.Height = 27;
+            ((TextBlock)groupDone.Content).FontSize = 16;
+            DockPanel.SetDock(groupDone, Dock.Right);
+            var heading = new DockPanel { Margin = new Thickness(0, 0, 0, 5), Children = { groupDone, Heading("QQ 交流群") } };
+            DockPanel.SetDock(heading, Dock.Top);
+            var card = CardFrame(new DockPanel { Children = { heading, groupCode } });
+            card.VerticalAlignment = VerticalAlignment.Center;
+            card.HorizontalAlignment = HorizontalAlignment.Center;
+            var overlay = new Grid { Background = new SolidColorBrush(Color.FromArgb(122, 232, 247, 239)),
+                Visibility = Visibility.Collapsed, Children = { card } };
+            overlay.MouseLeftButtonDown += delegate(object sender, MouseButtonEventArgs e) {
+                if (e.OriginalSource == overlay) { HideGroupCode(); e.Handled = true; }
+            };
+            return overlay;
+        }
+
+        private void HideGroupCode()
+        {
+            groupOverlay.Visibility = Visibility.Collapsed;
+            groupButton.Focus();
         }
     }
 }

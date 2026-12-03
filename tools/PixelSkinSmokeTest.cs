@@ -10,6 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 
 internal static class PixelSkinSmokeTest
@@ -315,11 +316,21 @@ internal static class PixelSkinSmokeTest
             "settings version label appears in smaller muted text");
         Button update = LogicalElements(settings).OfType<Button>().Single(button => System.Windows.Automation.AutomationProperties.GetAutomationId(button) == "install-update");
         Check(update.Visibility == Visibility.Collapsed, "update button hidden initially");
-        var morePage = (DependencyObject)Field(settings, "moreScroll");
-        Check(LogicalElements(morePage).Contains(update) && LogicalElements(morePage).Contains(versionLabel), "More contains version and update");
+        var aboutPage = (DependencyObject)Field(settings, "aboutScroll");
+        Check(LogicalElements(aboutPage).Contains(update) && LogicalElements(aboutPage).Contains(versionLabel), "About contains version and update");
         var tabs = LogicalElements(settings).OfType<RadioButton>().ToArray();
         Check(tabs.Single(tab => Equals(tab.Content, "装扮")).IsChecked == true &&
             tabs.Single(tab => Equals(tab.Content, "毛色")).IsChecked == true, "opens on outfit and coats");
+        Check(Field(settings, "desktopControls") == null && ((Image)Field(settings, "groupCode")).Source == null,
+            "first open defers desktop controls and the QQ image");
+        var skins = (Array)app.GetType("WheekKeys.PetSkin").GetField("All").GetValue(null);
+        var portrait = settings.GetType().GetMethod("Portrait", BindingFlags.NonPublic | BindingFlags.Static);
+        for (int index = 0; index < skins.Length; index++)
+        {
+            var cell = portrait.Invoke(null, new[] { skins.GetValue(index) }) as CroppedBitmap;
+            Check(cell != null && cell.SourceRect == new Int32Rect(index % 8 * 72, index / 8 * 64, 72, 64),
+                "built-in panel coat uses its packaged atlas cell " + index);
+        }
         tabs.Single(tab => Equals(tab.Content, "桌面")).IsChecked = true;
         Check(ButtonText(update) == "更新到最新版本", "fixed update button text");
         Check(!LogicalElements(settings).OfType<Button>().Any(button => ButtonText(button) == "检查更新"), "no manual update check button");
@@ -364,7 +375,18 @@ internal static class PixelSkinSmokeTest
             var visible = grid.Children.OfType<FrameworkElement>().Where(tile => tile.Visibility == Visibility.Visible).ToArray();
             Check(visible.Length == (group == "趴趴猪" ? 8 : 7) && visible.All(tile => Equals(tile.Tag, group)), "filter " + group);
         }
-        Check(LogicalText(morePage).Contains("爱发电支持"), "support entry");
+        var support = LogicalElements(settings).OfType<Button>().Single(b => ButtonText(b) == "爱发电支持");
+        var qq = LogicalElements(settings).OfType<Button>().Single(b => ButtonText(b) == "QQ 群");
+        var exit = LogicalElements(settings).OfType<Button>().Single(b => ButtonText(b) == "退出桌宠");
+        var footer = LogicalTreeHelper.GetParent(support);
+        Check(footer == LogicalTreeHelper.GetParent(qq) && footer == LogicalTreeHelper.GetParent(exit) &&
+            !LogicalElements(aboutPage).Contains(footer), "three core actions share the persistent footer");
+        var overlay = (Grid)Field(settings, "groupOverlay");
+        qq.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(overlay.Visibility == Visibility.Visible && LogicalElements(overlay).OfType<Image>().Single().Source != null,
+            "QQ opens the packaged group code in one click");
+        qq.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(overlay.Visibility == Visibility.Collapsed, "QQ toggles without leaving the current page");
         object updater = owner.GetType().GetProperty("Updater", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner, null);
         Type updaterType = updater.GetType();
         Type releaseType = updaterType.GetNestedType("Release", BindingFlags.NonPublic);
@@ -480,6 +502,7 @@ internal static class PixelSkinSmokeTest
             if (panel != null) panel.Close();
             object registration = Activator.CreateInstance(registrationType, flags, null, new object[] { key }, null);
             panel = (Window)Activator.CreateInstance(settingsType, flags, null, new[] { owner, registration }, null);
+            LogicalElements(panel).OfType<RadioButton>().Single(tab => Equals(tab.Content, "桌面")).IsChecked = true;
             return (ToggleButton)Field(panel, "startupSwitch");
         };
         Action<ToggleButton> click = button => typeof(ToggleButton).GetMethod("OnClick", flags).Invoke(button, null);

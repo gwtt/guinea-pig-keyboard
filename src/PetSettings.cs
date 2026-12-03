@@ -30,7 +30,7 @@ namespace WheekKeys
         private static readonly Brush Danger = BrushFrom(163, 53, 55);
         private static readonly ControlTemplate ButtonTemplate = CreateButtonTemplate();
         private static readonly ControlTemplate SwitchTemplate = CreateSwitchTemplate();
-        private static readonly ControlTemplate SliderTemplate = CreateSliderTemplate();
+        private static readonly Lazy<ControlTemplate> SliderTemplate = new Lazy<ControlTemplate>(CreateSliderTemplate);
 
         private readonly PetWindow owner;
         private readonly Dictionary<string, Button> skinButtons = new Dictionary<string, Button>();
@@ -55,8 +55,9 @@ namespace WheekKeys
             this.owner = owner;
             this.startupRegistration = startupRegistration;
             Title = "豚鼠键盘";
-            Width = 720;
-            Height = 464;
+            Width = 652;
+            SizeToContent = SizeToContent.Height;
+            MaxHeight = SystemParameters.WorkArea.Height;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
@@ -73,10 +74,14 @@ namespace WheekKeys
             networkPage = BuildNetworkPage();
             Content = BuildPanel();
             SelectInitialPage();
-            SizeChanged += delegate { ReflowPanel(); };
+            SizeChanged += delegate(object sender, SizeChangedEventArgs e) {
+                if (e.WidthChanged && e.NewSize.Width != panelLayoutWidth) ReflowPanel();
+                if (e.HeightChanged && IsVisible) KeepInWorkArea();
+            };
             Activated += delegate { RefreshOwnerControls(); };
             PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
                 if (e.Key != Key.Escape) return;
+                if (groupOverlay.Visibility == Visibility.Visible) { HideGroupCode(); e.Handled = true; return; }
                 if (previewNameEditor.IsVisible) CancelPreviewRename();
                 else if (nameEditor.IsVisible) CancelRename();
                 else if (currentPage == "装扮" && currentSection == "告示牌" && signInput.Text != owner.SignText)
@@ -95,10 +100,39 @@ namespace WheekKeys
             RefreshState();
         }
 
-        internal void PlaceAt(double left, double top)
+        internal void PrepareLayout()
         {
-            Left = left;
-            Top = top;
+            new System.Windows.Interop.WindowInteropHelper(this).EnsureHandle();
+            ApplyTemplate();
+            var shell = (FrameworkElement)Content;
+            shell.Measure(new Size(Width, MaxHeight));
+            shell.Arrange(new Rect(0, 0, Width, shell.DesiredSize.Height));
+        }
+
+        internal void PlaceNear(Point cursor, Rect workArea)
+        {
+            if (selectedGroup != owner.ActiveSkin.Group) ShowSkinGroup(owner.ActiveSkin.Group);
+            MaxHeight = workArea.Height;
+            MinWidth = Math.Min(320, workArea.Width);
+            Width = Math.Min(Width, workArea.Width);
+            var shell = (FrameworkElement)Content;
+            shell.Measure(new Size(Width, MaxHeight));
+            double height = Math.Min(MaxHeight, shell.DesiredSize.Height);
+            double x = cursor.X + 10, y = cursor.Y + 10;
+            if (x + Width > workArea.Right) x = cursor.X - Width - 10;
+            if (y + height > workArea.Bottom) y = cursor.Y - height - 10;
+            Left = Math.Max(workArea.Left, Math.Min(x, workArea.Right - Width));
+            Top = Math.Max(workArea.Top, Math.Min(y, workArea.Bottom - height));
+        }
+
+        private void KeepInWorkArea()
+        {
+            var source = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource;
+            if (source == null || source.CompositionTarget == null) return;
+            var area = System.Windows.Forms.Screen.FromHandle(source.Handle).WorkingArea;
+            var transform = source.CompositionTarget.TransformFromDevice;
+            var bounds = new Rect(transform.Transform(new Point(area.Left, area.Top)), transform.Transform(new Point(area.Right, area.Bottom)));
+            if (Top + ActualHeight > bounds.Bottom) Top = Math.Max(bounds.Top, bounds.Bottom - ActualHeight);
         }
 
         private Border BuildSkinsCard()
@@ -109,7 +143,7 @@ namespace WheekKeys
             heading.Children.Add(groupCount);
             heading.Children.Add(Heading("毛色"));
             body.Children.Add(heading);
-            var groups = new UniformGrid { Rows = 1, Margin = new Thickness(0, 8, 0, 2) };
+            var groups = new UniformGrid { Rows = 1, Margin = new Thickness(0, 4, 0, 1) };
             foreach (string name in new[] { "短毛", "长毛", "趴趴猪" })
             {
                 string group = name;
@@ -236,7 +270,8 @@ namespace WheekKeys
             foreach (PetSkin skin in PetSkin.All)
             {
                 PetSkin current = skin;
-                var portrait = new Image { Source = Portrait(skin), Width = 66, Height = 36, Stretch = Stretch.Uniform };
+                var portrait = new Image { Width = 54, Height = 28, Stretch = Stretch.Uniform };
+                portrait.IsVisibleChanged += delegate { if (portrait.IsVisible && portrait.Source == null) portrait.Source = Portrait(current); };
                 RenderOptions.SetBitmapScalingMode(portrait, BitmapScalingMode.NearestNeighbor);
                 var name = Label(12, Ink);
                 name.Text = skin.Name;
@@ -249,7 +284,7 @@ namespace WheekKeys
                 mark.HorizontalAlignment = HorizontalAlignment.Right;
                 mark.VerticalAlignment = VerticalAlignment.Top;
                 content.Children.Add(mark);
-                Button button = MakeButton(content, CardBg, Ink, double.NaN, 64);
+                Button button = MakeButton(content, CardBg, Ink, double.NaN, 55);
                 button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
                 button.VerticalContentAlignment = VerticalAlignment.Stretch;
                 button.Padding = new Thickness(4, 2, 4, 3);
@@ -322,7 +357,7 @@ namespace WheekKeys
             AppUpdater updater = owner.Updater;
             AppUpdater.Release latest = updater.Available;
             installUpdate.Visibility = latest == null ? Visibility.Collapsed : Visibility.Visible;
-            moreTab.Content = latest == null ? "更多" : "更多 · 更新";
+            aboutTab.Content = latest == null ? "关于" : "更新";
             installUpdate.IsEnabled = !updater.Busy;
             installUpdate.ToolTip = latest == null ? null : ("更新到 v" + latest.Version + "\n" + latest.Notes).TrimEnd();
             updateStatus.Text = updater.Status;
@@ -347,7 +382,7 @@ namespace WheekKeys
                 BorderBrush = Line,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(13, 12, 13, 12),
+                Padding = new Thickness(10, 8, 10, 8),
                 Child = child
             };
         }
@@ -398,7 +433,7 @@ namespace WheekKeys
                 IsSnapToTickEnabled = true,
                 IsMoveToPointEnabled = true,
                 Height = 20,
-                Template = SliderTemplate,
+                Template = SliderTemplate.Value,
                 Cursor = Cursors.Hand
             };
             AutomationProperties.SetName(slider, label);
@@ -453,10 +488,13 @@ namespace WheekKeys
             syncingOwner = true;
             try
             {
-                labelsSwitch.IsChecked = owner.LabelsVisible;
-                passSwitch.IsChecked = owner.MouseClickThrough;
-                displaySliders["pet-size"].Value = owner.SizePercent;
-                displaySliders["pet-opacity"].Value = owner.Opacity * 100;
+                if (desktopControls != null)
+                {
+                    labelsSwitch.IsChecked = owner.LabelsVisible;
+                    passSwitch.IsChecked = owner.MouseClickThrough;
+                    displaySliders["pet-size"].Value = owner.SizePercent;
+                    displaySliders["pet-opacity"].Value = owner.Opacity * 100;
+                }
             }
             finally { syncingOwner = false; }
             RefreshState();

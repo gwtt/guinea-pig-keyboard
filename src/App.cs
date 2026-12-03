@@ -89,6 +89,7 @@ namespace WheekKeys
         private bool clickThrough, altHeld;
         private bool ready;
         private PetSettings settingsWindow;
+        private DispatcherOperation prepareSettings;
         private Drawing.Icon ownedIcon;
         private CursorTheme cursorTheme = CursorTheme.SystemDefault;
 
@@ -128,6 +129,7 @@ namespace WheekKeys
             tray.ContextMenuStrip = BuildTrayMenu();
             tray.Visible = true;
             SourceInitialized += OnSourceInitialized;
+            ContentRendered += PrepareFirstPanel;
             Loaded += delegate
             {
                 if (!ready) CheckForUpdates();
@@ -169,6 +171,7 @@ namespace WheekKeys
             };
             Closed += delegate
             {
+                if (prepareSettings != null) prepareSettings.Abort();
                 timer.Stop();
                 networkTimer.Stop();
                 updater.Cancel();
@@ -242,32 +245,34 @@ namespace WheekKeys
             overlay.SetAltHint(Opacity > 0 && petWidth > 0 && clickThrough && altHeld);
         }
 
+        private void PrepareFirstPanel(object sender, EventArgs e)
+        {
+            ContentRendered -= PrepareFirstPanel;
+            prepareSettings = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(delegate {
+                if (settingsWindow != null) return;
+                settingsWindow = new PetSettings(this);
+                prepareSettings = Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(settingsWindow.PrepareLayout));
+            }));
+        }
+
         internal void OpenSettings(Drawing.Point screenPoint)
         {
+            ContentRendered -= PrepareFirstPanel;
+            if (prepareSettings != null) { prepareSettings.Abort(); prepareSettings = null; }
             if (settingsWindow != null && settingsWindow.IsVisible)
             {
                 settingsWindow.Activate();
                 return;
             }
 
-            settingsWindow = new PetSettings(this);
+            if (settingsWindow == null) settingsWindow = new PetSettings(this);
             Drawing.Rectangle work = Forms.Screen.FromPoint(screenPoint).WorkingArea;
             HwndSource source = PresentationSource.FromVisual(this) as HwndSource;
             Matrix fromPixels = source == null ? Matrix.Identity : source.CompositionTarget.TransformFromDevice;
             Point cursor = fromPixels.Transform(new Point(screenPoint.X, screenPoint.Y));
             Point start = fromPixels.Transform(new Point(work.Left, work.Top));
             Point end = fromPixels.Transform(new Point(work.Right, work.Bottom));
-            settingsWindow.MinWidth = Math.Min(320, end.X - start.X);
-            settingsWindow.MinHeight = Math.Min(300, end.Y - start.Y);
-            settingsWindow.Width = Math.Min(settingsWindow.Width, end.X - start.X);
-            settingsWindow.Height = Math.Min(settingsWindow.Height, end.Y - start.Y);
-            double left = cursor.X + 10;
-            double top = cursor.Y + 10;
-            if (left + settingsWindow.Width > end.X) left = cursor.X - settingsWindow.Width - 10;
-            if (top + settingsWindow.Height > end.Y) top = cursor.Y - settingsWindow.Height - 10;
-            settingsWindow.PlaceAt(
-                Math.Max(start.X, Math.Min(left, Math.Max(start.X, end.X - settingsWindow.Width))),
-                Math.Max(start.Y, Math.Min(top, Math.Max(start.Y, end.Y - settingsWindow.Height))));
+            settingsWindow.PlaceNear(cursor, new Rect(start, end));
             settingsWindow.Show();
             settingsWindow.Activate();
             CheckForUpdates();

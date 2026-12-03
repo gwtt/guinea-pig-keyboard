@@ -8,12 +8,24 @@
         <button type="button" data-page="rooms">房间</button>
       </nav>
       <div class="wk-tools">
-        <button type="button" class="wk-quiet" data-page="about" aria-label="更多与帮助">更多</button>
+        <button type="button" class="wk-quiet" data-page="about">关于</button>
         <button type="button" class="wk-close" data-action="close" aria-label="收起面板">×</button>
       </div>
     </header>
-    <div class="wk-main"></div>
+    <div class="wk-body">
+      <div class="wk-main"></div>
+      <div class="wk-qr-layer" id="wk-group-panel" hidden>
+        <section class="wk-qr-card" aria-label="QQ 交流群">
+          <div class="wk-between"><strong>QQ 交流群</strong><button type="button" class="wk-close" data-action="hide-qq" aria-label="收起二维码">×</button></div>
+        </section>
+      </div>
+    </div>
     <div class="wk-notice" role="status" aria-live="polite" aria-atomic="true"></div>
+    <footer class="wk-footer" aria-label="桌宠常用操作">
+      <a class="wk-button wk-support" href="https://afdian.com/a/guinea_pig_garden" target="_blank" rel="noopener noreferrer">爱发电支持</a>
+      <button type="button" class="wk-button wk-calm" data-action="qq" aria-controls="wk-group-panel" aria-expanded="false">QQ 群</button>
+      <button type="button" class="wk-button wk-danger" data-action="quit">退出桌宠</button>
+    </footer>
   </section>
   <div class="wk-reopen" hidden><p></p><button type="button" class="wk-button wk-primary" data-action="reopen">打开桌宠面板</button></div>
   <script type="application/json" class="wk-assets">
@@ -38,7 +50,7 @@
     --wk-error:#a33537;
     --wk-lamp-frame:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAAAiCAYAAAD8gp97AAACmElEQVR42u2ZvWsbMRjGHwUt9RKHpJPXkOJ28eAhxTG0viWmQxbjeg2B4jEE424thE6lQ5eCO4QMWZyQDO3iLDYBu5AhYNMl1PgfKATsLMkWZ4h11p1POt1xtPeRd5O5k6yfHj3S+x6Bw0h9eDvm273dQ4IQx5yblyrVIirVIqIQ1K1yohLUyRaKimpsFZTfzPHNSCpH2YNMsPT48vno0YPsord7SPgtGcYTzVJBjf0WGvst4UtMPVEwbioyZdXJl8pZAEC91sbx1pqvgBX2OsSTLZYpaVJTzm/mLBVVKmdRr7X1tpaM+Wr1ZQumCm/Ggxisb8/fEQBjZtJms+bhdHOLk18XfQNndDEQLljz8ka5H4PJ8kr6VW8aFPTi6ZLuP2bldD9+//9E/v40tvvnwkdPDn4rK4rwF0TTVjPAqlSLM3C65TfBc93+OUYXgxlF2QKyuklnSppBSebovt/xL4jrP0JAdoriYRGZwX1KJGahMNXMPwueeszQJrB4RZnVRJ04vx5BhGP+3xyseHrZAIoxKOx1iOVNmrm/hqH+MgBgZTVct0B+PhM1sbmzk4467igswdQkUZLzXCyoW0t0VzqtPYB5+XoqAs7Ej7fWxhQRjdFpDfH1svDE05IxNC9v3JVcwxA6HC/LHcMfXwEACxvbwSekcOQrAxqeNcIDRiH4XE0J0MKrfDhmLlCNLNunjgcI2Ulmta28KbmOekA8FSzFSFQjKoFQ2cN6PYV1urI6HdTvcFwoxiqjp6KHWD7COjOkHLJs2WelDRUj9u6rBj9gQNIPmb+olF2pynGnJWOGgeLpZenq+PnYdhpEpfDtpBj/ZOnunwO4vZqzBeT2Cwd1swIyYHZ/1k/q8ERBrgpqCN73r8dwGffkDBYQPAjuagAAAABJRU5ErkJggg==");
     --wk-radius: 14px;
-    --wk-gap: 18px;
+    --wk-gap: 9px;
     container: wheek / inline-size;
     color: var(--wk-ink);
     font: 14px/1.5 "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif;
@@ -52,10 +64,10 @@
   #wheek-panel button:disabled {cursor:default;opacity:.62}
   #wheek-panel :is(button,a,input,summary):focus-visible {outline:3px solid var(--wk-green);outline-offset:2px}
   #wheek-panel .wk-window,#wheek-panel .wk-reopen {
-    width:100%;max-width:760px;margin:auto;border:1px solid var(--wk-line);border-radius:var(--wk-radius);
+    width:100%;max-width:652px;margin:auto;border:1px solid var(--wk-line);border-radius:var(--wk-radius);
     background:var(--wk-paper);box-shadow:0 4px 0 #abd5bf,0 7px 18px #23534216;
   }
-  #wheek-panel .wk-bar {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:12px;padding:13px 18px;border-bottom:1px solid var(--wk-line);background:linear-gradient(103deg,#defff0,#f1fff8 67%,#fff8dc);border-radius:var(--wk-radius) var(--wk-radius) 0 0}
+  #wheek-panel .wk-bar {display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:6px;padding:6px 10px;border-bottom:1px solid var(--wk-line);background:linear-gradient(103deg,#defff0,#f1fff8 67%,#fff8dc);border-radius:var(--wk-radius) var(--wk-radius) 0 0}
   #wheek-panel .wk-brand,#wheek-panel .wk-tools,#wheek-panel .wk-caption,#wheek-panel .wk-actions,#wheek-panel .wk-between {display:flex;align-items:center;gap:9px}
   #wheek-panel .wk-brand {white-space:nowrap;gap:9px}
   #wheek-panel .wk-brand strong {font-size:17px;letter-spacing:.04em;font-weight:700}
@@ -68,13 +80,22 @@
   #wheek-panel .wk-quiet,#wheek-panel .wk-close {min-height:34px;padding:3px 8px;border-radius:7px;color:var(--wk-muted)}
   #wheek-panel .wk-close {min-width:34px;font-size:23px;line-height:1}
   #wheek-panel .wk-tools [aria-current],#wheek-panel .wk-quiet:hover,#wheek-panel .wk-close:hover {background:var(--wk-tint);color:var(--wk-ink)}
-  #wheek-panel .wk-main {padding:var(--wk-gap)}
+  #wheek-panel .wk-body {display:grid}
+  #wheek-panel .wk-main,#wheek-panel .wk-qr-layer {grid-area:1 / 1;min-width:0}
+  #wheek-panel .wk-main {padding:var(--wk-gap) 12px}
+  #wheek-panel .wk-footer {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;padding:6px 10px 7px;background:var(--wk-tint);border-top:1px solid var(--wk-line);border-radius:0 0 var(--wk-radius) var(--wk-radius)}
+  #wheek-panel .wk-footer .wk-button {padding:5px;white-space:nowrap}
+  #wheek-panel .wk-footer .wk-support {background:var(--wk-honey);border-color:#deb35b}
+  #wheek-panel .wk-qr-layer {position:relative;display:grid;place-items:center;z-index:2;padding:5px;background:#e8f7efb5}
+  #wheek-panel .wk-qr-card {padding:7px 12px;background:var(--wk-white);border:1px solid var(--wk-line);border-radius:10px}
+  #wheek-panel .wk-qr-card .wk-between {display:flex;align-items:center}
+  #wheek-panel .wk-qr-card .wk-qr {display:block;width:148px;margin:0}
   #wheek-panel .wk-spread {display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.44fr);align-items:start;gap:var(--wk-gap)}
   #wheek-panel .wk-spread>* {min-width:0}
   #wheek-panel .wk-sign-spread {grid-template-columns:minmax(0,1.38fr) minmax(0,1fr);gap:0;align-items:stretch;border:1px solid var(--wk-line);border-radius:12px;overflow:hidden;background:var(--wk-white)}
   #wheek-panel .wk-postcard {border:1px solid var(--wk-line);border-radius:11px;background:var(--wk-white);overflow:hidden}
   #wheek-panel .wk-preview {
-    position:relative;isolation:isolate;display:grid;align-items:end;min-height:196px;overflow:hidden;
+    position:relative;isolation:isolate;display:grid;align-items:end;min-height:132px;overflow:hidden;
     background:linear-gradient(124deg,transparent 0 44%,#fffbd777 44% 59%,transparent 59% 65%,#fffbd74a 65% 70%,transparent 70%),
       linear-gradient(115deg,#b5eeef,#dcfaf1 65%,#fff4be);
   }
@@ -83,10 +104,10 @@
     background:repeating-linear-gradient(0deg,transparent 0 16px,#e4ad5b48 16px 17px),linear-gradient(#ffdf9f,#fff0c7);
   }
   #wheek-panel .wk-window-art {position:absolute;width:34%;max-width:106px;height:auto;top:11%;left:7%;image-rendering:pixelated}
-  #wheek-panel .wk-tabletop {position:relative;display:grid;align-items:end;justify-items:center;grid-template-columns:minmax(0,1fr);gap:5px;padding:20px 5% 11px;transform-origin:center bottom}
+  #wheek-panel .wk-tabletop {position:relative;display:grid;align-items:end;justify-items:center;grid-template-columns:minmax(0,1fr);gap:5px;padding:7px 5% 6px;transform-origin:center bottom}
   #wheek-panel .wk-tabletop[data-lit] {grid-template-columns:minmax(0,1.14fr) minmax(0,1fr)}
   #wheek-panel .wk-tabletop[data-wide-sign] {grid-template-columns:minmax(0,.74fr) minmax(0,1.6fr)}
-  #wheek-panel .wk-pet-slot {position:relative;width:100%;max-width:255px;min-width:0}
+  #wheek-panel .wk-pet-slot {position:relative;width:100%;max-width:175px;min-width:0}
   #wheek-panel .wk-scene {width:100%;aspect-ratio:240 / 174;transform-origin:center bottom;background-image:var(--wk-scenes);background-size:1600% 2200%;image-rendering:pixelated}
   #wheek-panel .wk-scene.wk-tap {animation:wk-keytap .28s ease-out}
   @keyframes wk-keytap {45% {translate:0 3px}}
@@ -97,7 +118,7 @@
   #wheek-panel .wk-sign {position:relative;max-width:100%;min-width:0;isolation:isolate;padding:var(--lamp-top) var(--lamp-right) var(--lamp-bottom) var(--lamp-left);color:#693e27;font-size:15px;line-height:1.22;font-weight:700;text-align:center;overflow-wrap:anywhere;white-space:normal;text-shadow:0 1px #fffbe9}
   #wheek-panel .wk-sign::before {content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;border:solid transparent;border-width:var(--lamp-top) var(--lamp-right) var(--lamp-bottom) var(--lamp-left);border-image-source:var(--wk-lamp-frame);border-image-slice:14 18 8 20 fill;border-image-repeat:stretch;image-rendering:pixelated;filter:drop-shadow(0 0 3px #ffcb6c92)}
   #wheek-panel .wk-sign-spread .wk-postcard {display:grid;border:0;border-radius:0}
-  #wheek-panel .wk-sign-spread .wk-preview {min-height:212px}
+  #wheek-panel .wk-sign-spread .wk-preview {min-height:148px}
   #wheek-panel .wk-sign-spread>section {display:grid;align-items:center}
   #wheek-panel .wk-sign-spread .wk-lamp {--lamp-left:30px;--lamp-right:24px;--lamp-top:19px;--lamp-bottom:11px}
   #wheek-panel .wk-sign-spread .wk-sign {font-size:clamp(15px,2.5cqw,19px)}
@@ -108,7 +129,8 @@
   #wheek-panel .wk-count {font-variant-numeric:tabular-nums;font-size:13px;color:var(--wk-muted)}
   #wheek-panel .wk-error:empty {display:none}
   #wheek-panel .wk-hiddenpet {position:absolute;bottom:12%;left:0;right:0;text-align:center}
-  #wheek-panel .wk-identity {padding:12px;display:grid;gap:8px}
+  #wheek-panel .wk-identity {padding:7px 9px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+  #wheek-panel .wk-identity :is(.wk-caption,.wk-small-form) {grid-column:1 / -1}
   #wheek-panel .wk-caption,#wheek-panel .wk-between {justify-content:space-between}
   #wheek-panel .wk-caption {align-items:baseline}
   #wheek-panel .wk-name {font-size:19px;line-height:1.35;overflow-wrap:anywhere;letter-spacing:.025em}
@@ -121,14 +143,14 @@
   #wheek-panel .wk-button.wk-calm {background:var(--wk-mint);color:var(--wk-green)}
   #wheek-panel .wk-button.wk-danger {color:var(--wk-error)}
   #wheek-panel button.wk-button:hover:not(:disabled),#wheek-panel a.wk-button:hover {box-shadow:inset 0 0 0 1px var(--wk-green)}
-  #wheek-panel .wk-tabs {display:flex;gap:4px;flex-wrap:wrap;align-items:end;border-bottom:1px solid var(--wk-line);margin:0 0 14px}
-  #wheek-panel .wk-tabs button {position:relative;padding:7px 8px 9px;color:var(--wk-muted);font-weight:600;min-height:36px}
+  #wheek-panel .wk-tabs {display:flex;gap:4px;flex-wrap:wrap;align-items:end;border-bottom:1px solid var(--wk-line);margin:0 0 6px}
+  #wheek-panel .wk-tabs button {position:relative;padding:4px 8px 6px;color:var(--wk-muted);font-weight:600;min-height:30px}
   #wheek-panel .wk-tabs button[aria-pressed=true] {color:var(--wk-green)}
   #wheek-panel .wk-tabs button[aria-pressed=true]::after {position:absolute;content:"";height:3px;bottom:-1px;left:6px;right:6px;background:var(--wk-green);border-radius:4px 4px 0 0}
-  #wheek-panel .wk-filters {display:flex;gap:3px;flex-wrap:wrap;margin:0 0 12px}
+  #wheek-panel .wk-filters {display:flex;gap:3px;flex-wrap:wrap;margin:0 0 6px}
   #wheek-panel .wk-filters button {color:var(--wk-muted);padding:4px 9px;border-radius:6px;min-height:30px}
   #wheek-panel .wk-filters button[aria-pressed=true] {background:var(--wk-mint);color:var(--wk-green);font-weight:700}
-  #wheek-panel .wk-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+  #wheek-panel .wk-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
   #wheek-panel .wk-tile {display:flex;position:relative;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 3px 7px;min-width:0;background:var(--wk-white);border:1px solid var(--wk-line);border-radius:9px;line-height:1.35}
   #wheek-panel .wk-tile:hover,#wheek-panel .wk-option:hover {border-color:var(--wk-green)}
   #wheek-panel .wk-tile[aria-pressed=true],#wheek-panel .wk-option[aria-pressed=true] {border-color:var(--wk-green);box-shadow:inset 0 0 0 1px var(--wk-green);background:var(--wk-mint)}
@@ -136,7 +158,7 @@
   #wheek-panel .wk-tile span:last-child {font-size:13px;overflow-wrap:anywhere}
   #wheek-panel .wk-portrait {display:block;width:min(64px,95%);aspect-ratio:80/76;background-image:var(--wk-portraits);background-size:800% 300%;image-rendering:pixelated;flex-shrink:0}
   #wheek-panel .wk-after {margin-top:12px}
-  #wheek-panel .wk-stack {display:grid;gap:12px}
+  #wheek-panel .wk-stack {display:grid;gap:7px}
   #wheek-panel .wk-stack h2,#wheek-panel .wk-room h2 {font-size:20px;line-height:1.4;font-weight:700}
   #wheek-panel h3,#wheek-panel legend {font-weight:650;font-size:15px;line-height:1.4}
   #wheek-panel .wk-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -164,7 +186,8 @@
   #wheek-panel .wk-join {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px}
   #wheek-panel .wk-error {color:var(--wk-error);font-size:12px}
   #wheek-panel .wk-row strong,#wheek-panel .wk-h-title {font-weight:650}
-  #wheek-panel .wk-room {display:grid;gap:15px}
+  #wheek-panel .wk-room {display:grid;gap:6px}
+  #wheek-panel .wk-create-rooms {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   #wheek-panel .wk-room-grid {display:grid;grid-template-columns:minmax(0,1.17fr) minmax(0,1fr);align-items:start;gap:var(--wk-gap)}
   #wheek-panel .wk-section-title {display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:8px}
   #wheek-panel .wk-people {flex:1;min-width:0;overflow-wrap:anywhere}
@@ -192,27 +215,25 @@
     #wheek-panel .wk-spread {grid-template-columns:minmax(0,.75fr) minmax(0,1.35fr)}
     #wheek-panel .wk-sign-spread {grid-template-columns:1fr}
     #wheek-panel .wk-sign-spread .wk-postcard {display:block}
-    #wheek-panel .wk-sign-spread .wk-preview {min-height:174px}
-    #wheek-panel .wk-sign-spread .wk-pet-slot {max-width:192px}
+    #wheek-panel .wk-sign-spread .wk-preview {min-height:137px}
     #wheek-panel .wk-grid {grid-template-columns:repeat(3,minmax(0,1fr))}
-    #wheek-panel .wk-main {padding:13px}
-    #wheek-panel .wk-bar {padding:10px 12px}
+    #wheek-panel .wk-main {padding:8px}
     #wheek-panel .wk-tabs {gap:0}
     #wheek-panel .wk-tabs button {padding-inline:6px}
     #wheek-panel .wk-room-grid {grid-template-columns:1fr}
   }
   @container wheek (max-width:520px) {
-    #wheek-panel .wk-bar {grid-template-columns:1fr auto;gap:8px}
-    #wheek-panel .wk-pages {grid-column:1 / -1;grid-row:2}
-    #wheek-panel .wk-pages button {flex:1}
-    #wheek-panel .wk-tools {grid-column:2;grid-row:1}
-    #wheek-panel .wk-spread {grid-template-columns:1fr;gap:14px}
+    #wheek-panel .wk-bar {grid-template-columns:auto minmax(0,1fr) auto;gap:4px;padding:5px 6px}
+    #wheek-panel .wk-brand strong {display:none}
+    #wheek-panel .wk-pages {justify-self:center}
+    #wheek-panel .wk-pages button {min-width:40px;padding-inline:5px}
+    #wheek-panel .wk-spread {grid-template-columns:1fr;gap:8px}
     #wheek-panel .wk-sign-spread {gap:0}
     #wheek-panel .wk-postcard {display:grid;grid-template-columns:minmax(96px,.91fr) minmax(0,1.1fr);align-items:stretch}
     #wheek-panel .wk-preview {min-height:125px}
-    #wheek-panel .wk-postcard[data-lit] {display:block}
-    #wheek-panel .wk-postcard[data-lit] .wk-preview {min-height:155px}
-    #wheek-panel .wk-identity {padding:8px 10px;align-content:center;gap:5px}
+    #wheek-panel .wk-postcard[data-lit],#wheek-panel .wk-postcard:not(:has(.wk-identity)) {display:block}
+    #wheek-panel .wk-postcard[data-lit] .wk-preview {min-height:137px}
+    #wheek-panel .wk-identity {padding:5px 7px;align-content:center;grid-template-columns:minmax(0,1fr)}
     #wheek-panel .wk-name {font-size:16px}
     #wheek-panel .wk-grid {grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
     #wheek-panel .wk-tile {padding:7px 2px 5px}
@@ -251,15 +272,25 @@
     {host:"米糕",code:"WHEEKDESKDEMOXYZ4CMY",isPublic:false,count:1,skin:4}
   ];
   const defaultPrefs = {skin:0,desk:0,wear:0,cursor:0,size:60,opacity:100,bubbles:true,pass:false,startup:false,privateShare:true};
-  const design = {spacing:18,radius:14,directory:"有公开房间"};
+  const design = {spacing:9,radius:14,directory:"有公开房间"};
   const prefs = {...defaultPrefs};
   const signSection = outfitTabs.indexOf("告示牌");
-  const ui = {page:"outfit",section:signSection,group:0,nickname:"栗子",sign:"",signDraft:"营业中",signPreview:"营业中",signSaved:false,nameDraft:"",editingName:false,
+  const ui = {page:"outfit",section:0,group:0,nickname:"栗子",sign:"",signDraft:"营业中",signPreview:"营业中",signSaved:false,nameDraft:"",editingName:false,
     codeDraft:"",room:null,joining:null,closed:false};
   const isMac = /Mac/.test(navigator.platform);
   const viewId = Math.random().toString(36).slice(2);
   let roomTimer, tapTimer, messageTimer;
   const recent = new Map();
+  const groupLayer = root.querySelector(".wk-qr-layer");
+  const groupButton = root.querySelector('[data-action="qq"]');
+  groupLayer.querySelector(".wk-qr-card").insertAdjacentHTML("beforeend",picture("qq","wk-qr","QQ 交流群二维码"));
+  function showGroup(open, restoreFocus = true) {
+    groupLayer.hidden = !open;
+    groupButton.setAttribute("aria-expanded",String(open));
+    if (open) groupLayer.querySelector("button").focus({preventScroll:true});
+    else if (restoreFocus) groupButton.focus({preventScroll:true});
+  }
+  groupLayer.addEventListener("click", ev => {if (ev.target === groupLayer) showGroup(false);});
   function escapeText(value) {
     const elem = document.createElement("span");
     elem.textContent = String(value);
@@ -295,7 +326,7 @@
     if (typeof host?.setWidgetState !== "function") return;
     const snapshot = {version:2,viewId,prefs:{...prefs},page:ui.page,section:ui.section,group:ui.group};
     if (ui.signSaved) snapshot.sign = ui.sign;
-    host.setWidgetState({modelContent:{页面:{outfit:"装扮",desktop:"桌面",rooms:"房间",about:"更多"}[ui.page],毛色:coatName(),键鼠:desks[prefs.desk]},
+    host.setWidgetState({modelContent:{页面:{outfit:"装扮",desktop:"桌面",rooms:"房间",about:"关于"}[ui.page],毛色:coatName(),键鼠:desks[prefs.desk]},
       privateContent:snapshot}).catch(() => {});
   }
   function restore(widget) {
@@ -396,7 +427,7 @@
     }
     if (ui.section === signSection) content = signEditor();
     return '<nav class="wk-tabs" aria-label="装扮类别">' + tabs + '</nav><div class="wk-spread' + (ui.section === signSection ? ' wk-sign-spread' : '') + '">' +
-      postcard(ui.section !== signSection) + '<section aria-label="装扮选项">' + content + '</section></div>';
+      postcard(ui.section === 0) + '<section aria-label="装扮选项">' + content + '</section></div>';
   }
   function toggle(key,title,checked) {
     return '<label class="wk-row"><span class="wk-h-title">' + title + '</span><input type="checkbox" role="switch" class="wk-switch" data-toggle="' + key + '"' + (checked ? " checked" : "") + '></label>';
@@ -405,7 +436,7 @@
     return '<label class="wk-range"><span class="wk-between"><span>' + title + '</span><output data-readout="' + key + '">' + prefs[key] + '%</output></span><input aria-label="' + title + '" type="range" min="0" max="100" step="1" data-range="' + key + '" value="' + prefs[key] + '"></label>';
   }
   function desktopContent() {
-    return '<div class="wk-spread">' + postcard() + '<section class="wk-stack" aria-label="桌面设置"><h2>桌面显示</h2>' +
+    return '<div class="wk-spread">' + postcard(false) + '<section class="wk-stack" aria-label="桌面设置"><h2>桌面显示</h2>' +
       range("size","桌宠大小") + range("opacity","透明度") + '<div class="wk-surface">' +
       toggle("bubbles","按键气泡",prefs.bubbles) + toggle("pass","鼠标穿透",prefs.pass) +
       toggle("startup","开机自启",prefs.startup) + '</div></section></div>';
@@ -425,8 +456,8 @@
     }).join("");
     const busy = ui.joining ? "disabled" : "";
     return '<section class="wk-room"><h2>房间大厅</h2><div class="wk-room-grid"><div class="wk-surface"><h3>公开房间</h3>' + directoryContent(rows) + '</div><div class="wk-stack"><div class="wk-small-form" role="group" aria-label="凭码加入" data-form="join"><label for="wk-code"><strong>凭房间码加入</strong></label><div class="wk-join"><input id="wk-code" class="wk-control" data-input="code" spellcheck="false" autocomplete="off" placeholder="粘贴朋友的房间码" value="' + escapeText(ui.codeDraft) + '">' + button("submit-field","加入","wk-button","join",busy) + '</div><div class="wk-error" role="alert" data-error="code"></div></div>' +
-      button("create",'<strong>创建私密房间</strong>',"wk-room-choice","private",busy) +
-      button("create",'<strong>创建公开房间</strong>',"wk-room-choice","public",busy) + '</div></div></section>';
+      '<div class="wk-create-rooms">' + button("create",'<strong>创建私密房间</strong>',"wk-room-choice","private",busy) +
+      button("create",'<strong>创建公开房间</strong>',"wk-room-choice","public",busy) + '</div></div></div></section>';
   }
   function member(label, skin, self, stats) {
     if (self && ui.editingName) return '<div class="wk-peer">' + nameEditor() + '</div>';
@@ -449,10 +480,9 @@
   function aboutContent() {
     const links = [
       ["版本更新","https://github.com/gwtt/guinea-pig-keyboard/releases/latest"],
-      ["问题反馈","https://github.com/gwtt/guinea-pig-keyboard/issues/new/choose"],
-      ["爱发电支持","https://afdian.com/a/guinea_pig_garden"]
+      ["问题反馈","https://github.com/gwtt/guinea-pig-keyboard/issues/new/choose"]
     ].map(([label,url]) => '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + label + '<span aria-hidden="true">↗</span></a>').join("");
-    return '<section class="wk-stack wk-about"><h2>更多与帮助</h2><div class="wk-surface wk-destinations">' + links + '<details><summary>QQ 交流群</summary>' + picture("qq","wk-qr","QQ 交流群二维码") + '</details></div><div>' + button("quit","退出桌宠","wk-button wk-danger") + '</div></section>';
+    return '<section class="wk-about" aria-label="关于"><div class="wk-surface wk-destinations">' + links + '</div></section>';
   }
   function render(keepFocus = true) {
     const oldFocus = document.activeElement;
@@ -501,6 +531,7 @@
     enter(room,false);
   }
   function closePanel(quit) {
+    showGroup(false,false);
     ui.closed = true;
     if (quit) {
       clearTimeout(roomTimer);
@@ -549,6 +580,7 @@
     const btn = ev.target.closest("button");
     if (!btn || btn.disabled) return;
     if (btn.dataset.page) {
+      showGroup(false,false);
       ui.page = btn.dataset.page;
       msg("");render(false);remember();return;
     }
@@ -556,6 +588,8 @@
     const action = btn.dataset.action, value = btn.dataset.value, idx = Number(value);
     let feedback = "";
     switch (action) {
+      case "qq": return showGroup(groupLayer.hidden);
+      case "hide-qq": return showGroup(false);
       case "submit-field": return submitField(value);
       case "section": ui.section = idx; break;
       case "group": ui.group = idx; break;
@@ -632,6 +666,7 @@
     }
     if (ev.key !== "Escape") return;
     ev.preventDefault();
+    if (!groupLayer.hidden) {showGroup(false);return;}
     if (ui.editingName && main.querySelector('[data-input="name"]')) {
       ui.editingName = false;render(false);main.querySelector('[data-action="rename"]').focus();
     } else if (ui.page === "outfit" && ui.section === signSection && ui.signDraft !== ui.sign) {
@@ -649,7 +684,7 @@
       root.style.setProperty("--wk-radius",design.radius + "px");
       if (ui.page === "rooms" && !ui.room) render();
     }});
-    tweak.addSlider(design,"spacing",{label:"面板留白",min:12,max:24,step:2,unit:"px"});
+    tweak.addSlider(design,"spacing",{label:"面板留白",min:5,max:15,step:2,unit:"px"});
     tweak.addSlider(design,"radius",{label:"窗口圆角",min:6,max:18,step:2,unit:"px"});
     tweak.addSelect(design,"directory",{label:"公开房间列表",options:["有公开房间","空大厅","连接中","连接失败"]});
   }

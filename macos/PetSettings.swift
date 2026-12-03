@@ -12,6 +12,7 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     var onScaleChange: ((Double) -> Void)?
     var onShowLabelsChange: ((Bool) -> Void)?
     var onClickThroughChange: ((Bool) -> Void)?
+    var onDesktopShown: (() -> Void)?
     var onLoginAtStartupChange: ((Bool) -> Void)?
     var onShareActivityChange: ((Bool) -> Void)?
     var onCreateRoom: ((Bool) -> Void)?
@@ -21,10 +22,13 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     var onQuit: (() -> Void)?
     var onClose: (() -> Void)?
     var onDownloadUpdate: (() -> Void)?
+    var onContentSizeChange: ((NSSize) -> Void)?
 
     private var skinButtons: [String: NSButton] = [:]
     private var deskButtons: [String: NSButton] = [:]
     private var cursorButtons: [String: NSButton] = [:]
+    private var cursorPreviewsLoaded = false
+    private lazy var gardenWindowImage: NSImage? = Bundle.main.url(forResource: "garden-window", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
     private var activeSkinID: String?
     private var activeDeskID = "meadow"
     private let sunglasses = NSButton(checkboxWithTitle: "墨镜", target: nil, action: nil)
@@ -56,11 +60,27 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     private var loginRegistered = false
 
     private let shareSwitch = NSButton(checkboxWithTitle: "向房间分享各应用的按键和鼠标点击", target: nil, action: nil)
-    private let tabs = NSSegmentedControl(labels: ["装扮", "桌面", "房间", "更多"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = NSSegmentedControl(labels: ["装扮", "桌面", "房间"], trackingMode: .selectOne, target: nil, action: nil)
     private let appearancePage = NSView()
     private let settingsPage = NSView()
     private let roomPage = NSView()
     private let groupPage = NSView()
+    private let aboutButton = NSButton(title: "关于", target: nil, action: nil)
+    let groupCode = NSImageView()
+    private let qqButton = NSButton(title: "QQ 群", target: nil, action: nil)
+    private var resignObserver: NSObjectProtocol?
+    private var qqPopover: NSPopover?
+    private var aboutMode = false
+    private var panelIsWide = true
+    private var panelWidth: CGFloat = 660
+    private var availableHeight: CGFloat = 600
+    private var bodyTop: CGFloat = 76
+    private var pageScrollHeight: NSLayoutConstraint?
+    private var appearanceScrollHeight: NSLayoutConstraint?
+    private weak var previewKeyButton: NSButton?
+    private var pageDocument: FlippedView?
+    private var panelLayoutReady = false
+    private let mine = NSTextField(labelWithString: "本机")
     private let lobby = NSView()
     private var inRoom = false
     private let partnersHeading = NSTextField(labelWithString: "联机伙伴")
@@ -84,7 +104,9 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     private let peerScroll = NSScrollView()
     private let peerDocument = FlippedView()
     private var peerRows: [String: PeerRow] = [:]
+    private var pendingPeers: [(String, LocalPeers.Peer)] = []
     private var portraitCache: [String: NSImage] = [:]
+    private var cardPortraitCache: [String: NSImage] = [:]
     private var compactConstraints: [(NSLayoutConstraint, CGFloat)] = []
     private var networkError = ""
 
@@ -96,8 +118,10 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     override func loadView() {
         let available = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 700, height: 600)
         let wide = available.width >= 680
-        let panelWidth: CGFloat = wide ? min(700, available.width - 24) : 316
-        let panelHeight: CGFloat = min(600, max(360, available.height - 24))
+        let panelWidth: CGFloat = wide ? min(660, available.width - 24) : 316
+        let panelHeight: CGFloat = min(430, max(260, available.height - 24))
+        panelIsWide = wide; self.panelWidth = panelWidth; availableHeight = max(180, available.height - 24)
+        bodyTop = wide ? 76 : 100
         let pageWidth: CGFloat = wide ? panelWidth - 36 : 280
         let pageHeight: CGFloat = wide ? 430 : 545
         let root = SettingsCardView(frame: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight))
@@ -136,26 +160,31 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         updateButton.contentTintColor = darkBrown
         updateButton.toolTip = "下载并校验新版，安装后重新打开桌宠"
         updateButton.isHidden = true
-        add(updateButton, x: 12, top: 265, width: 256, height: 28, to: groupPage)
+        add(updateButton, x: 12, top: 80, width: 256, height: 28, to: groupPage)
+        let feedback = footerButton("反馈问题", action: #selector(openFeedback))
+        add(feedback, x: 12, top: 43, width: 256, height: 28, to: groupPage)
 
         let closeButton = NSButton(title: "×", target: self, action: #selector(closePanel))
         closeButton.isBordered = false
         closeButton.font = .systemFont(ofSize: 19, weight: .regular)
         closeButton.contentTintColor = mutedBrown
         add(closeButton, trailing: 12, top: 12, width: 30, height: 30, to: root)
+        aboutButton.target = self; aboutButton.action = #selector(toggleAbout)
+        add(aboutButton, trailing: 48, top: 15, width: 64, height: 26, to: root)
 
         tabs.target = self
         tabs.action = #selector(changeTab)
         tabs.selectedSegment = 0
-        add(tabs, x: wide ? 200 : 18, top: wide ? 22 : 68, width: 280, height: 27, to: root)
+        add(tabs, x: wide ? 190 : 18, top: wide ? 22 : 68, width: wide ? 250 : 280, height: 27, to: root)
         let pageScroll = NSScrollView()
         pageScroll.drawsBackground = false
         pageScroll.hasVerticalScroller = true
         pageScroll.autohidesScrollers = true
         let document = FlippedView(frame: NSRect(x: 0, y: 0, width: panelWidth - 36, height: pageHeight))
         pageScroll.documentView = document
-        add(pageScroll, x: 18, top: wide ? 76 : 100, width: panelWidth - 36,
-            height: panelHeight - (wide ? 92 : 116), to: root)
+        pageDocument = document
+        add(pageScroll, x: 18, top: bodyTop, width: panelWidth - 36, height: 200, to: root)
+        pageScrollHeight = pageScroll.constraints.first { ($0.firstItem as? NSView) === pageScroll && $0.firstAttribute == .height }
         add(appearancePage, x: 0, top: 0, width: pageWidth, height: pageHeight, to: document)
         add(settingsPage, x: 0, top: 0, width: pageWidth, height: pageHeight, to: document)
         settingsPage.isHidden = true
@@ -164,36 +193,41 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         add(groupPage, x: wide ? (pageWidth - 280) / 2 : 0, top: 0, width: 280, height: pageHeight, to: document)
         groupPage.isHidden = true
 
-        let support = NSButton(title: "爱发电支持", target: self, action: #selector(openSupport))
-        support.isBordered = false
-        support.wantsLayer = true
-        support.layer?.backgroundColor = NSColor(calibratedRed: 0, green: 107 / 255, blue: 80 / 255, alpha: 1).cgColor
-        support.layer?.cornerRadius = 8
-        support.font = .systemFont(ofSize: 12, weight: .semibold)
-        support.contentTintColor = .white
-        add(support, x: 0, top: 46, width: 280, height: 36, to: groupPage)
-
-        let qqCard = cardView()
-        add(qqCard, x: 0, top: 106, width: 280, height: 152, to: groupPage)
-        let qqTitle = NSTextField(labelWithString: "QQ 交流群")
-        qqTitle.font = .systemFont(ofSize: 13, weight: .semibold)
-        qqTitle.textColor = darkBrown
-        add(qqTitle, x: 14, top: 44, width: 120, height: 20, to: qqCard)
-        let groupCode = NSImageView()
-        if let url = Bundle.main.url(forResource: "qq-group", withExtension: "png") {
-            groupCode.image = NSImage(contentsOf: url)
+        let support = footerButton("爱发电支持", action: #selector(openSupport))
+        let qq = qqButton
+        qq.target = self; qq.action = #selector(toggleQQ(_:))
+        qq.isBordered = false; qq.wantsLayer = true
+        qq.layer?.backgroundColor = sage.cgColor; qq.layer?.cornerRadius = 9
+        qq.contentTintColor = darkBrown
+        let quit = footerButton("退出桌宠", action: #selector(quitApp))
+        let footerWidth = (panelWidth - 36 - 12) / 3
+        for (index, button) in [support, qq, quit].enumerated() {
+            button.font = .systemFont(ofSize: 11, weight: .semibold)
+            button.translatesAutoresizingMaskIntoConstraints = false
+            root.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 18 + CGFloat(index) * (footerWidth + 6)),
+                button.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -10),
+                button.widthAnchor.constraint(equalToConstant: footerWidth), button.heightAnchor.constraint(equalToConstant: 32)
+            ])
         }
         groupCode.imageScaling = .scaleProportionallyUpOrDown
         groupCode.setAccessibilityLabel("QQ 群二维码")
-        groupCode.wantsLayer = true
-        groupCode.layer?.cornerRadius = 8
-        groupCode.layer?.masksToBounds = true
-        add(groupCode, x: 142, top: 14, width: 124, height: 124, to: qqCard)
+        groupCode.frame = NSRect(x: 10, y: 10, width: 160, height: 160)
+        let qqController = NSViewController()
+        qqController.view = NSView(frame: NSRect(x: 0, y: 0, width: 180, height: 180))
+        qqController.view.addSubview(groupCode)
+        let qqPanel = NSPopover()
+        qqPanel.behavior = .applicationDefined
+        qqPanel.contentViewController = qqController
+        qqPanel.contentSize = NSSize(width: 180, height: 180)
+        qqPopover = qqPanel
 
-        let previewWidth: CGFloat = wide ? 300 : 280
-        let previewHeight: CGFloat = wide ? 210 : 145
-        let optionsX: CGFloat = wide ? pageWidth - 280 : 0
-        let optionsTop: CGFloat = wide ? 0 : 255
+        let previewWidth: CGFloat = wide ? 260 : 280
+        let previewHeight: CGFloat = wide ? 142 : 130
+        let optionsWidth: CGFloat = wide ? 340 : 280
+        let optionsX: CGFloat = wide ? pageWidth - optionsWidth : 0
+        let optionsTop: CGFloat = wide ? 0 : 200
         let previewBackground = previewBackdrop()
         add(previewBackground, x: 0, top: 0, width: previewWidth, height: previewHeight, to: appearancePage)
         preview.sleepDelay = nil
@@ -202,9 +236,10 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         previewName.canRename = true
         previewName.onSaveNickname = { [weak self] value in self?.onSaveNickname?(value) ?? false }
         let tryKey = controlButton("试敲键盘", action: #selector(tryPreviewKey))
-        add(tryKey, x: 0, top: previewHeight + 68, width: 120, height: 28, to: appearancePage)
+        previewKeyButton = tryKey
+        add(tryKey, x: previewWidth - 108, top: previewHeight - 32, width: 100, height: 28, to: appearancePage)
         appearanceTabs.target = self; appearanceTabs.action = #selector(changeAppearanceTab); appearanceTabs.selectedSegment = 0
-        add(appearanceTabs, x: optionsX, top: optionsTop, width: 280, height: 25, to: appearancePage)
+        add(appearanceTabs, x: optionsX, top: optionsTop, width: optionsWidth, height: 25, to: appearancePage)
         let appearanceScroll = NSScrollView()
         appearanceScroll.drawsBackground = false
         appearanceScroll.hasVerticalScroller = true
@@ -214,25 +249,25 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         let deskTop: CGFloat = 4
         let cursorTop: CGFloat = 4
         let cursorCardHeight = 70 + CGFloat((CursorTheme.all.count + 1) / 2) * 34
-        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: max(248, cursorCardHeight + 8)))
+        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: optionsWidth, height: max(wide ? 180 : 248, cursorCardHeight + 8)))
         appearanceScroll.documentView = appearanceDocument
-        add(appearanceScroll, x: optionsX, top: optionsTop + 31, width: 280, height: 252, to: appearancePage)
+        add(appearanceScroll, x: optionsX, top: optionsTop + 31, width: optionsWidth, height: wide ? 190 : 252, to: appearancePage)
+        appearanceScrollHeight = appearanceScroll.constraints.first { ($0.firstItem as? NSView) === appearanceScroll && $0.firstAttribute == .height }
 
         let skinCard = cardView()
-        add(skinCard, x: 0, top: 4, width: 280, height: 244, to: appearanceDocument)
+        add(skinCard, x: 0, top: 4, width: optionsWidth, height: wide ? 174 : 244, to: appearanceDocument)
         let coatLabel = sectionLabel("豚鼠毛色")
         coatLabel.textColor = darkBrown
         add(coatLabel, x: 12, top: 10, width: 120, height: 18, to: skinCard)
         skinCategory.target = self
         skinCategory.action = #selector(changeSkinCategory)
         skinCategory.selectedSegment = 0
-        add(skinCategory, x: 12, top: 37, width: 256, height: 24, to: skinCard)
+        add(skinCategory, x: 12, top: 37, width: optionsWidth - 24, height: 24, to: skinCard)
         let skinScroll = NSScrollView()
         skinScroll.drawsBackground = false; skinScroll.hasVerticalScroller = true; skinScroll.autohidesScrollers = true
-        skinContainer.frame = NSRect(x: 0, y: 0, width: 256, height: 164)
+        skinContainer.frame = NSRect(x: 0, y: 0, width: optionsWidth - 24, height: wide ? 100 : 164)
         skinScroll.documentView = skinContainer
-        add(skinScroll, x: 12, top: 68, width: 256, height: 166, to: skinCard)
-        rebuildSkinButtons()
+        add(skinScroll, x: 12, top: 68, width: optionsWidth - 24, height: wide ? 100 : 166, to: skinCard)
 
         let accessoriesCard = cardView()
         add(accessoriesCard, x: 0, top: accessoriesTop, width: 280, height: 70, to: appearanceDocument)
@@ -273,10 +308,6 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
             button.wantsLayer = true
             button.layer?.cornerRadius = 8
             button.toolTip = theme.summary
-            if let img = CursorTheme.previewImage(for: theme.id) {
-                button.image = img
-                button.imagePosition = .imageLeading
-            }
             let col = index % 2
             let row = index / 2
             add(button, x: 12 + CGFloat(col) * 130, top: 36 + CGFloat(row) * 34, width: 126, height: 30, to: cursorCard)
@@ -423,7 +454,8 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         networkMessage.textColor = NSColor(calibratedRed: 0.65, green: 0.30, blue: 0.22, alpha: 1)
         networkMessage.lineBreakMode = .byTruncatingTail
         add(networkMessage, x: 18, top: 210, width: 280, height: 18, to: roomPage)
-        let mine = sectionLabel("本机")
+        mine.font = .systemFont(ofSize: 12, weight: .semibold)
+        mine.textColor = mutedBrown
         add(mine, x: 18, top: 133, width: 200, height: 18, to: roomPage)
         add(localRow, x: 18, top: 153, width: 280, height: 56, to: roomPage)
         localRow.layer?.backgroundColor = sage.cgColor
@@ -447,11 +479,8 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
             return (constraint, constraint.constant)
         }
 
-        let feedback = footerButton("反馈问题", action: #selector(openFeedback))
-        add(feedback, x: 0, top: 310, width: 136, height: 32, to: groupPage)
-        let quit = footerButton("退出桌宠", action: #selector(quitApp))
-        quit.contentTintColor = NSColor(calibratedRed: 155 / 255, green: 79 / 255, blue: 63 / 255, alpha: 1)
-        add(quit, trailing: 0, top: 310, width: 136, height: 32, to: groupPage)
+        panelLayoutReady = true
+        updatePanelSize()
     }
 
     func setUpdateAvailable(_ available: Bool, installing: Bool = false, manual: Bool = false) {
@@ -459,7 +488,7 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         updateButton.title = installing ? "正在更新…" : manual ? "下载新版安装包" : "更新到最新版本"
         updateButton.toolTip = manual ? "打开官方安装包下载页面" : "下载并校验新版，安装后重新打开桌宠"
         updateButton.isHidden = !available
-        tabs.setLabel(available ? "更多 ·" : "更多", forSegment: 3)
+        aboutButton.title = available ? "更新" : "关于"
     }
 
     func setSignEditor(_ text: String) {
@@ -509,6 +538,7 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     }
 
     func cancelDraftOrClose() {
+        if qqPopover?.isShown == true { qqPopover?.performClose(nil); return }
         if signInput.stringValue != savedSign {
             if let editor = signInput.currentEditor() { editor.string = savedSign }
             signInput.stringValue = savedSign
@@ -534,6 +564,14 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     @objc private func changeAppearanceTab() {
         for (index, card) in appearanceCards.enumerated() { card.isHidden = index != appearanceTabs.selectedSegment }
         refreshSignScenes()
+        if appearanceTabs.selectedSegment == 3 && !cursorPreviewsLoaded {
+            cursorPreviewsLoaded = true
+            for (id, button) in cursorButtons {
+                button.image = CursorTheme.previewImage(for: id)
+                button.imagePosition = .imageLeading
+            }
+        }
+        updatePanelSize()
     }
     @objc private func tryPreviewKey() { preview.pressAnonymousKey(showBubble: true) }
     @objc private func restoreDisplay() {
@@ -568,7 +606,11 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
                  shareActivityAvailable: Bool = true, roomPublic: Bool = false) {
         shareSwitch.state = shareActivity ? .on : .off
         shareSwitch.isEnabled = shareActivityAvailable
+        let wasInRoom = inRoom
         inRoom = roomCode != nil
+        mine.isHidden = !inRoom
+        localRow.isHidden = !inRoom
+        if inRoom != wasInRoom { updatePanelSize() }
         updateSignPreview()
         lobby.isHidden = inRoom
         partnersHeading.isHidden = !inRoom
@@ -606,7 +648,8 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         localRow.update(name: localName, image: portrait(skinID), keys: keys, clicks: clicks)
         emptyMessage.isHidden = !roomConnected || !peers.isEmpty
         emptyMessage.stringValue = "暂无伙伴"
-        updatePeers(peers)
+        pendingPeers = peers
+        if !roomPage.isHidden { updatePeers(peers) }
         scaleValue.stringValue = "\(Int((scale * 100).rounded()))%"
         sizeSlider.doubleValue = scale
         updateRestoreButton()
@@ -683,7 +726,9 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         skinButtons.removeAll()
         let category = skinCategory.selectedSegment
         let skins = PetSkin.all.filter { $0.settingsGroup == category }
-        skinContainer.frame.size.height = max(136, CGFloat((skins.count + 2) / 3) * 50)
+        let columns = panelIsWide ? 4 : 3
+        let cellWidth = skinContainer.frame.width / CGFloat(columns)
+        skinContainer.frame.size.height = max(panelIsWide ? 100 : 136, CGFloat((skins.count + columns - 1) / columns) * 50)
         for (index, skin) in skins.enumerated() {
             let button = NSButton(title: skin.name, target: self, action: #selector(selectSkin(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(skin.id)
@@ -691,14 +736,19 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
             button.isBordered = false
             button.wantsLayer = true
             button.layer?.cornerRadius = 8
-            button.image = skin.portrait(size: NSSize(width: 24, height: 25))
-            button.imagePosition = .imageLeading
-            add(button, x: CGFloat(index % 3) * 86, top: CGFloat(index / 3) * 50, width: 82, height: 46, to: skinContainer)
+            if let cached = cardPortraitCache[skin.id] { button.image = cached }
+            else {
+                let image = PanelCoatAtlas.shared.portrait(skin, size: NSSize(width: 24, height: 25))
+                cardPortraitCache[skin.id] = image
+                button.image = image
+            }
+            button.imagePosition = panelIsWide ? .imageAbove : .imageLeading
+            add(button, x: CGFloat(index % columns) * cellWidth, top: CGFloat(index / columns) * 50, width: cellWidth - 4, height: 46, to: skinContainer)
             skinButtons[skin.id] = button
         }
         refreshSkinSelection()
     }
-    func reloadSkins() { portraitCache.removeAll(); rebuildSkinButtons() }
+    func reloadSkins() { portraitCache.removeAll(); cardPortraitCache.removeAll(); rebuildSkinButtons() }
     @objc private func changeSkinCategory() { rebuildSkinButtons() }
     @objc private func changeSize(_ sender: NSSlider) {
         sender.doubleValue = (sender.doubleValue * 100).rounded() / 100
@@ -730,6 +780,59 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
             cursorStatusLabel.stringValue = message
         }
     }
+    @objc private func toggleAbout() {
+        if aboutMode { changeTab(); return }
+        aboutMode = true
+        appearancePage.isHidden = true; settingsPage.isHidden = true; roomPage.isHidden = true
+        groupPage.isHidden = false
+        updatePanelSize()
+        refreshDirectory()
+    }
+
+    func loadGroupCode() {
+        guard groupCode.image == nil, let url = Bundle.main.url(forResource: "qq-group", withExtension: "png") else { return }
+        groupCode.image = NSImage(contentsOf: url)
+    }
+
+    @objc private func toggleQQ(_ sender: NSButton) {
+        guard let panel = qqPopover else { return }
+        if panel.isShown { panel.performClose(nil) }
+        else { loadGroupCode(); panel.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY) }
+    }
+
+    private func updatePanelSize() {
+        guard panelLayoutReady, let document = pageDocument, let heightConstraint = pageScrollHeight else { return }
+        let contentHeight: CGFloat
+        if aboutMode { contentHeight = 115 }
+        else if tabs.selectedSegment == 2 { contentHeight = inRoom ? 350 : 232 }
+        else if tabs.selectedSegment == 1 { contentHeight = panelIsWide ? 310 : 452 }
+        else {
+            let index = appearanceTabs.selectedSegment
+            guard appearanceCards.indices.contains(index) else { return }
+            let card = appearanceCards[index]
+            let optionsHeight = ceil(card.fittingSize.height) + 8
+            let coat = index == 0
+            previewName.isHidden = !coat
+            previewKeyButton?.isHidden = !coat
+            let optionsTop: CGFloat = panelIsWide ? 0 : (coat ? 200 : 138)
+            if let scroll = card.enclosingScrollView {
+                scroll.documentView?.setFrameSize(NSSize(width: card.superview?.frame.width ?? 280, height: optionsHeight))
+                appearanceScrollHeight?.constant = optionsHeight
+                for constraint in appearancePage.constraints where constraint.firstAttribute == .top {
+                    if (constraint.firstItem as? NSView) === appearanceTabs { constraint.constant = optionsTop }
+                    if (constraint.firstItem as? NSView) === scroll { constraint.constant = optionsTop + 31 }
+                }
+            }
+            let previewBottom: CGFloat = panelIsWide ? (coat ? 204 : 142) : 130
+            contentHeight = max(previewBottom, optionsTop + 31 + optionsHeight)
+        }
+        let visibleHeight = min(contentHeight, max(20, availableHeight - bodyTop - 52))
+        let newSize = NSSize(width: panelWidth, height: bodyTop + visibleHeight + 52)
+        document.frame.size.height = contentHeight
+        heightConstraint.constant = visibleHeight
+        if view.frame.size != newSize { view.setFrameSize(newSize); onContentSizeChange?(newSize) }
+    }
+
     @objc private func openSupport() { NSWorkspace.shared.open(URL(string: "https://afdian.com/a/guinea_pig_garden")!) }
 
     private func updatePeers(_ peers: [(String, LocalPeers.Peer)]) {
@@ -767,26 +870,44 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     private func portrait(_ id: String) -> NSImage? {
         let skin = PetSkin.named(id)
         if let cached = portraitCache[skin.id] { return cached }
-        let image = skin.portrait(size: NSSize(width: 38, height: 40))
+        let image = PanelCoatAtlas.shared.portrait(skin, size: NSSize(width: 38, height: 40))
         portraitCache[skin.id] = image
         return image
     }
 
     @objc private func changeTab() {
+        aboutMode = false
         appearancePage.isHidden = tabs.selectedSegment != 0
         settingsPage.isHidden = tabs.selectedSegment != 1
+        if !settingsPage.isHidden { onDesktopShown?() }
         roomPage.isHidden = tabs.selectedSegment != 2
-        groupPage.isHidden = tabs.selectedSegment != 3
+        if !roomPage.isHidden { updatePeers(pendingPeers) }
+        groupPage.isHidden = true
+        updatePanelSize()
         refreshDirectory()
     }
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        if !settingsPage.isHidden { onDesktopShown?() }
+        if let screen = view.window?.screen { availableHeight = max(180, screen.visibleFrame.height - 24); updatePanelSize() }
         if escapeMonitor == nil {
-            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, event.keyCode == 53, event.window === self.view.window else { return event }
-                self.cancelDraftOrClose()
-                return nil
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { [weak self] event in
+                guard let self else { return event }
+                if event.type == .leftMouseDown, self.qqPopover?.isShown == true {
+                    let inPopup = event.window === self.qqPopover?.contentViewController?.view.window
+                    let onButton = event.window === self.view.window && self.qqButton.bounds.contains(self.qqButton.convert(event.locationInWindow, from: nil))
+                    if !inPopup && !onButton { self.qqPopover?.performClose(nil) }
+                }
+                if event.type == .keyDown, event.keyCode == 53,
+                   event.window === self.view.window || event.window === self.qqPopover?.contentViewController?.view.window {
+                    self.cancelDraftOrClose()
+                    return nil
+                }
+                return event
+            }
+            resignObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+                self?.qqPopover?.performClose(nil)
             }
         }
         refreshDirectory()
@@ -795,6 +916,8 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     override func viewDidDisappear() {
         super.viewDidDisappear()
         if let escapeMonitor = escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }
+        if let resignObserver = resignObserver { NotificationCenter.default.removeObserver(resignObserver); self.resignObserver = nil }
+        qqPopover?.performClose(nil)
         directory = nil
         showPublicRooms([])
     }
@@ -942,6 +1065,35 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
             child.widthAnchor.constraint(equalToConstant: width),
             child.heightAnchor.constraint(equalToConstant: height)
         ])
+    }
+}
+
+final class PanelCoatAtlas {
+    static let shared: PanelCoatAtlas = {
+        let image = Bundle.main.url(forResource: "panel-coats", withExtension: "png")
+            .flatMap { NSImage(contentsOf: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
+        return PanelCoatAtlas(image: image)
+    }()
+    private let image: CGImage?
+    private let indices: [String: Int]
+    private var tiles: [String: CGImage] = [:]
+
+    init(image: CGImage?) {
+        self.image = image?.width == 576 && image?.height == 192 ? image : nil
+        indices = Dictionary(uniqueKeysWithValues: PetSkin.all.prefix(22).enumerated().map { ($0.element.id, $0.offset) })
+    }
+
+    func tile(for skin: PetSkin) -> CGImage? {
+        if let cached = tiles[skin.id] { return cached }
+        guard !skin.isCustom, let index = indices[skin.id], let image = image,
+              let tile = image.cropping(to: CGRect(x: CGFloat((index % 8) * 72), y: CGFloat((index / 8) * 64), width: 72, height: 64)) else { return nil }
+        tiles[skin.id] = tile
+        return tile
+    }
+
+    func portrait(_ skin: PetSkin, size: NSSize) -> NSImage? {
+        guard let tile = tile(for: skin) else { return skin.portrait(size: size) }
+        return NSImage(cgImage: tile, size: size)
     }
 }
 

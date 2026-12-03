@@ -38,7 +38,7 @@ namespace WheekKeys
             previewName.FontWeight = FontWeights.Bold;
             previewName.TextTrimming = TextTrimming.CharacterEllipsis;
             var headline = new DockPanel { Children = { rename, previewName } };
-            previewCoat.Margin = new Thickness(0, 3, 0, 10);
+            previewCoat.Margin = new Thickness(0);
             var tryKey = ActionButton("试敲键盘", Paper2, delegate { previewScene.PressKey(0x1e); });
             AutomationProperties.SetName(tryKey, "试敲键盘");
             var key = Label(11, Sage);
@@ -49,8 +49,12 @@ namespace WheekKeys
             var tryLabel = Label(12, Ink);
             tryLabel.Text = "试敲键盘";
             tryKey.Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { keyCap, tryLabel } };
-            tryKey.HorizontalAlignment = HorizontalAlignment.Left;
-            identity.Margin = new Thickness(13, 10, 13, 12);
+            tryKey.Height = 26;
+            tryKey.Padding = new Thickness(5, 1, 5, 1);
+            DockPanel.SetDock(tryKey, Dock.Right);
+            var details = new DockPanel { Margin = new Thickness(0, 2, 0, 0), Children = { tryKey, previewCoat } };
+            previewCoat.TextTrimming = TextTrimming.CharacterEllipsis;
+            identity.Margin = new Thickness(9, 5, 9, 6);
             identity.Children.Add(headline);
             StyleInput(previewNameInput, "装扮昵称");
             previewNameInput.KeyDown += delegate(object sender, KeyEventArgs e) {
@@ -69,8 +73,7 @@ namespace WheekKeys
             previewNameEditor.Children.Add(nameError);
             previewNameEditor.Visibility = Visibility.Collapsed;
             identity.Children.Add(previewNameEditor);
-            identity.Children.Add(previewCoat);
-            identity.Children.Add(tryKey);
+            identity.Children.Add(details);
             var card = new Border { Background = CardBg, BorderBrush = Line, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(10), Child = new StackPanel { Children = { stage, identity } } };
             return card;
@@ -179,7 +182,8 @@ namespace WheekKeys
             previewName.Text = string.IsNullOrEmpty(owner.Nickname) ? owner.ActiveSkin.Name : owner.Nickname;
             previewName.ToolTip = previewName.Text;
             previewCoat.Text = owner.ActiveSkin.Group + " · " + owner.ActiveSkin.Name + "  /  " + owner.ActiveDeskSkin.Name;
-            identity.Visibility = desktop || sign ? Visibility.Collapsed : Visibility.Visible;
+            identity.Visibility = currentPage == "装扮" && currentSection == "毛色" ? Visibility.Visible : Visibility.Collapsed;
+            previewCoat.ToolTip = previewCoat.Text;
             bool hidden = desktop && (owner.Opacity <= 0 || owner.SizePercent <= 0);
             restore.Visibility = hidden ? Visibility.Visible : Visibility.Collapsed;
             sceneBox.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
