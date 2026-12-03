@@ -17,24 +17,29 @@ struct CursorTheme {
 
     var isSystem: Bool { id == "system" }
 
-    // Window edges and AppKit dividers have separate bidirectional cursor IDs.
-    private static let resizeRoles: [RoleSpec] = [
-        ("resize-ns", [32, 23]),
-        ("resize-we", [28, 19]),
-        ("resize-nwse", [34]),
-        ("resize-nesw", [30]),
-    ].flatMap { role, ids in
-        ids.map { RoleSpec(role: role, systemCursorName: "com.apple.cursor.\($0)", hotspotX64: 32, hotspotY64: 32) }
-    }
-
     static let systemDefault = CursorTheme(id: "system", name: "系统默认", summary: "恢复系统原生指针", roles: [])
 
-    private static let pixelRoles = [
-        RoleSpec(role: "arrow", systemCursorName: "com.apple.coregraphics.Arrow", hotspotX64: 4, hotspotY64: 4),
-        RoleSpec(role: "hand", systemCursorName: "com.apple.cursor.13", hotspotX64: 2, hotspotY64: 14),
-        RoleSpec(role: "ibeam", systemCursorName: "com.apple.coregraphics.IBeam", hotspotX64: 20, hotspotY64: 32),
-        RoleSpec(role: "busy", systemCursorName: "com.apple.coregraphics.Wait", hotspotX64: 50, hotspotY64: 28),
-    ] + resizeRoles
+    private static let pixelRoles: [RoleSpec] = {
+        guard let url = Bundle.main.url(forResource: "cursor-roles", withExtension: "txt"),
+              let table = try? String(contentsOf: url, encoding: .utf8) else { fatalError("缺少指针角色表") }
+        var roles: [RoleSpec] = []
+        for line in table.split(whereSeparator: \.isNewline) where !line.hasPrefix("#") {
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count == 5, let x = Int(fields[1]), let y = Int(fields[2]),
+                  (0..<64).contains(x), (0..<64).contains(y) else { fatalError("无效的指针角色：\(line)") }
+            if fields[4] == "-" { continue }
+            for entry in fields[4].split(separator: ",") {
+                let parts = entry.split(separator: "@")
+                if parts.count == 2 {
+                    guard let firstVersion = Int(parts[1]) else { fatalError("无效的指针系统版本：\(entry)") }
+                    if ProcessInfo.processInfo.operatingSystemVersion.majorVersion < firstVersion { continue }
+                }
+                roles.append(RoleSpec(role: String(fields[0]), systemCursorName: String(parts[0]),
+                                      hotspotX64: CGFloat(x), hotspotY64: CGFloat(y)))
+            }
+        }
+        return roles
+    }()
 
     static let all: [CursorTheme] = [
         systemDefault,
@@ -75,10 +80,9 @@ enum CursorThemeApplier {
         UnsafePointer<CChar>,
         Bool,
         Bool,
-        Bool,
         CGSize,
         CGPoint,
-        Int32,
+        UInt,
         Double,
         CFArray,
         UnsafeMutablePointer<UInt32>?
@@ -98,6 +102,18 @@ enum CursorThemeApplier {
     private static func loadSymbol<T>(_ name: String, as type: T.Type) -> T? {
         guard let handle = cgHandle, let sym = dlsym(handle, name) else { return nil }
         return unsafeBitCast(sym, to: type)
+    }
+
+    static func animationStrip(_ animation: CursorAnimation) -> CGImage? {
+        let frames = animation.images.compactMap { NSBitmapImageRep(data: $0)?.cgImage }
+        guard frames.count == animation.images.count, frames.allSatisfy({ $0.width == 64 && $0.height == 64 }),
+              let ctx = CGContext(data: nil, width: 64, height: 64 * animation.sequence.count,
+                bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        for (index, frame) in animation.sequence.enumerated() {
+            ctx.draw(frames[frame], in: CGRect(x: 0, y: 64 * (animation.sequence.count - 1 - index), width: 64, height: 64))
+        }
+        return ctx.makeImage()
     }
 
     @discardableResult
@@ -122,26 +138,38 @@ enum CursorThemeApplier {
         }
 
         var appliedCount = 0
+        var artwork: [String: (CGImage, CGImage?, Int, Double)] = [:]
+        let remove = loadSymbol("CGSRemoveRegisteredCursor", as: CGSRemoveRegisteredCursorFn.self)
         for spec in theme.roles {
-            guard let url = Bundle.main.url(forResource: "cursor-\(theme.id)-\(spec.role)", withExtension: "png"),
-                  let image = NSImage(contentsOf: url),
-                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
-                continue
+            if artwork[spec.role] == nil {
+                let name = "cursor-\(theme.id)-\(spec.role)"
+                guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+                      let bitmap = NSBitmapImageRep(contentsOf: url)?.cgImage else { continue }
+                let animation = Bundle.main.url(forResource: name, withExtension: "ani")
+                    .flatMap { try? Data(contentsOf: $0) }.flatMap { CursorAnimation(data: $0) }
+                artwork[spec.role] = (bitmap, animation.flatMap(animationStrip), animation?.sequence.count ?? 1, animation?.frameDuration ?? 0)
             }
-            let size = CGSize(width: 32, height: 32)
-            let hotspot = CGPoint(x: spec.hotspotX64 / 2.0, y: spec.hotspotY64 / 2.0)
-            let images = [cgImage] as CFArray
-            var seed: UInt32 = 0
-            let err = spec.systemCursorName.withCString { cName in
-                registerFn(cid, cName, true, true, false, size, hotspot, 1, 0.0, images, &seed)
+            guard let (bitmap, strip, count, duration) = artwork[spec.role] else { continue }
+            let hotspot = CGPoint(x: spec.hotspotX64 / 2, y: spec.hotspotY64 / 2)
+            let ok = spec.systemCursorName.withCString { name -> Bool in
+                func register(_ image: CGImage, frames: UInt, duration: Double) -> Bool {
+                    var seed: UInt32 = 0
+                    return registerFn(cid, name, true, true, CGSize(width: 32, height: 32),
+                                      hotspot, frames, duration, [image] as CFArray, &seed) == .success
+                }
+                if let strip, register(strip, frames: UInt(count), duration: duration) { return true }
+                if register(bitmap, frames: 1, duration: 0) { return true }
+                _ = remove?(cid, name, true)
+                return false
             }
-            if err == .success {
-                appliedCount += 1
-            }
+            if ok { appliedCount += 1 }
         }
 
         if appliedCount == 0 {
             return (false, "应用「\(theme.name)」失败，当前系统限制了指针替换")
+        }
+        if appliedCount < theme.roles.count {
+            return (true, "已应用「\(theme.name)」· 系统接受了 \(appliedCount)/\(theme.roles.count) 项指针映射")
         }
         return (true, "已应用「\(theme.name)」· 可随时切回系统默认")
     }

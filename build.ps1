@@ -21,6 +21,7 @@ try {
     $arguments += '/resource:assets/avatar.png,avatar.png'
     $arguments += '/resource:assets/qq-group.png,qq-group.png'
     $arguments += '/resource:assets/pixel/doze.txt,doze.txt'
+    $arguments += '/resource:assets/cursor-roles.txt,cursor-roles.txt'
     $arguments += '/resource:assets/keyboard-layout.txt,keyboard-layout.txt'
     foreach ($asset in Get-ChildItem -LiteralPath 'assets/pixel' -Filter '*.png' -File) {
         $arguments += "/resource:assets/pixel/$($asset.Name),pixel-$($asset.Name)"

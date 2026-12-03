@@ -6,6 +6,30 @@ import AppKit
                       file: StaticString = #fileID, line: UInt = #line) {
         guard condition() else { fatalError(message(), file: file, line: line) }
     }
+    if let i = CommandLine.arguments.firstIndex(of: "--update-package") {
+        precondition(i + 1 < CommandLine.arguments.count)
+        try! runUpdatePackageSmokeTest(archive: URL(fileURLWithPath: CommandLine.arguments[i + 1]))
+    }
+    runPetMotionSmokeTest()
+    var tablet = TabletInput()
+    let pointer = CGEvent(source: nil)!
+    pointer.type = .tabletPointer
+    pointer.setIntegerValueField(.tabletEventDeviceID, value: 7)
+    pointer.setDoubleValueField(.tabletEventPointPressure, value: 0.75)
+    guard case let .point(device, _, pressure)? = tablet.sample(.tabletPointer, pointer) else { fatalError("未识别数位笔") }
+    precondition(device == 7 && abs(pressure - 0.75) < 0.01)
+    let drag = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: .zero, mouseButton: .left)!
+    drag.setDoubleValueField(.mouseEventPressure, value: 0.5)
+    precondition(tablet.sample(.leftMouseDragged, drag) == nil)
+    drag.setIntegerValueField(.mouseEventSubtype, value: Int64(CGEventMouseSubtype.tabletPoint.rawValue))
+    guard case .point? = tablet.sample(.leftMouseDragged, drag) else { fatalError("未识别鼠标事件内的笔报告") }
+    let proximity = CGEvent(source: nil)!
+    proximity.type = .tabletProximity
+    proximity.setIntegerValueField(.tabletProximityEventDeviceID, value: 7)
+    proximity.setIntegerValueField(.tabletProximityEventEnterProximity, value: 1)
+    proximity.setIntegerValueField(.tabletProximityEventPointerType, value: Int64(NSEvent.PointingDeviceType.cursor.rawValue))
+    _ = tablet.sample(.tabletProximity, proximity)
+    precondition(tablet.sample(.tabletPointer, pointer) == nil)
     precondition(initialPrivateSharing(nil) && initialPrivateSharing(true))
     precondition(!initialPrivateSharing(false) && !initialPrivateSharing("unknown"))
     if let flag = CommandLine.arguments.firstIndex(of: "--peer-cases") {
@@ -29,21 +53,21 @@ import AppKit
             "assets": [["name": asset, "browser_download_url": "https://\(host)/gwtt/guinea-pig-keyboard/releases/download/\(tag)/\(asset)"]]]
         return try! JSONSerialization.data(withJSONObject: json)
     }
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0"), currentVersion: "0.1.5")) != nil)
-    let fixDownload = try! PetUpdateChecker.updateURL(data: releaseData("v0.2.3"), currentVersion: "0.2.2")
-    precondition(fixDownload?.path == "/gwtt/guinea-pig-keyboard/releases/download/v0.2.3/WheekKeys-macOS.zip")
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.3"), currentVersion: "0.2.3")) == nil)
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.1.5"), currentVersion: "0.1.5")) == nil)
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.1.4"), currentVersion: "0.1.5")) == nil)
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0", asset: "WheekKeys.exe"), currentVersion: "0.1.5")) == nil)
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0", host: "example.com"), currentVersion: "0.1.5")) == nil)
-    precondition((try! PetUpdateChecker.updateURL(data: releaseData("v0.2.0", prerelease: true), currentVersion: "0.1.5")) == nil)
-    precondition((try? PetUpdateChecker.updateURL(data: releaseData("v0.2.0-beta"), currentVersion: "0.1.5")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.2.0"), currentVersion: "0.1.5")) != nil)
+    let fixDownload = try! PetUpdateChecker.release(data: releaseData("v0.2.3"), currentVersion: "0.2.2")
+    precondition(fixDownload?.url.path == "/gwtt/guinea-pig-keyboard/releases/download/v0.2.3/WheekKeys-macOS.zip")
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.2.3"), currentVersion: "0.2.3")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.1.5"), currentVersion: "0.1.5")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.1.4"), currentVersion: "0.1.5")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.2.0", asset: "WheekKeys.exe"), currentVersion: "0.1.5")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.2.0", host: "example.com"), currentVersion: "0.1.5")) == nil)
+    precondition((try! PetUpdateChecker.release(data: releaseData("v0.2.0", prerelease: true), currentVersion: "0.1.5")) == nil)
+    precondition((try? PetUpdateChecker.release(data: releaseData("v0.2.0-beta"), currentVersion: "0.1.5")) == nil)
     let releasePage = URL(string: "https://github.com/gwtt/guinea-pig-keyboard/releases/tag/v0.1.6")!
-    precondition((try! PetUpdateChecker.updateURL(releasePage: releasePage, currentVersion: "0.1.5"))?.lastPathComponent == "WheekKeys-macOS.zip")
-    precondition((try! PetUpdateChecker.updateURL(releasePage: releasePage, currentVersion: "0.1.6")) == nil)
+    precondition((try! PetUpdateChecker.release(releasePage: releasePage, currentVersion: "0.1.5"))?.url.lastPathComponent == "WheekKeys-macOS.zip")
+    precondition((try! PetUpdateChecker.release(releasePage: releasePage, currentVersion: "0.1.6")) == nil)
     let otherReleasePage = URL(string: "https://github.com/example/guinea-pig-keyboard/releases/tag/v0.1.6")!
-    precondition((try? PetUpdateChecker.updateURL(releasePage: otherReleasePage, currentVersion: "0.1.5")) == nil)
+    precondition((try? PetUpdateChecker.release(releasePage: otherReleasePage, currentVersion: "0.1.5")) == nil)
     precondition(initialPetScale(nil) == 0.6 && initialPetScale(-1) == 0.6)
     precondition(initialPetScale(0) == 0 && initialPetScale(0.58) == 0.58 && initialPetScale(1.25) == 1)
     let ownID = String(repeating: "a", count: 32)
@@ -223,6 +247,10 @@ import AppKit
     let versionFrame = settingsView.convert(versionLabel.bounds, from: versionLabel)
     let updateFrame = settingsView.convert(availableUpdateButton.bounds, from: availableUpdateButton)
     precondition(abs(versionFrame.midY - updateFrame.midY) >= 15)
+    settings.setUpdateAvailable(true, installing: true)
+    precondition(!availableUpdateButton.isEnabled && availableUpdateButton.title == "正在更新…")
+    settings.setUpdateAvailable(true, manual: true)
+    precondition(availableUpdateButton.isEnabled && availableUpdateButton.title == "下载新版安装包")
     settings.setUpdateAvailable(false)
     precondition(availableUpdateButton.isHidden)
     settingsView.layoutSubtreeIfNeeded()
@@ -324,8 +352,22 @@ import AppKit
     precondition(desk == "californian" && cursor == "californian")
     let theme = CursorTheme.named(cursor)
     precondition(theme.id == cursor && CursorTheme.previewImage(for: cursor) != nil)
-    for role in Set(theme.roles.map { $0.role }) {
-        precondition(Bundle.main.url(forResource: "cursor-\(cursor)-\(role)", withExtension: "png") != nil)
+    let nativeRoles: Set<String> = ["arrow", "ibeam", "hand", "busy", "working", "help", "precision", "unavailable", "move",
+                                    "resize-we", "resize-ns", "resize-nwse", "resize-nesw"]
+    for theme in CursorTheme.all where !theme.isSystem {
+        precondition(Set(theme.roles.map(\.role)) == nativeRoles)
+        precondition(Set(theme.roles.map(\.systemCursorName)).count == theme.roles.count)
+        for role in nativeRoles {
+            let name = "cursor-\(theme.id)-\(role)"
+            precondition(Bundle.main.url(forResource: name, withExtension: "png") != nil)
+            guard let url = Bundle.main.url(forResource: name, withExtension: "ani") else {
+                precondition(role == "precision", "缺少指针动画：\(name)")
+                continue
+            }
+            guard let data = try? Data(contentsOf: url), let animation = CursorAnimation(data: data),
+                  let strip = CursorThemeApplier.animationStrip(animation) else { fatalError("指针动画损坏：\(name)") }
+            precondition(strip.height == 64 * animation.sequence.count && strip.width == 64)
+        }
     }
     settings.refresh(skinID: "pixel-tricolor", scale: initialPetScale(nil), showLabels: true, clickThrough: false,
                      keys: 0, clicks: 0, peers: [], networkStatus: "", roomCode: nil, roomConnected: false, nickname: "")
@@ -606,6 +648,12 @@ import AppKit
         if snapshot() != parked { closed = true } else if closed { reopened = true }
     }
     precondition(reopened, "Idle pet did not blink and reopen its eyes")
+    view.tabletPoint(device: 1, at: .zero, pressure: 0)
+    let hovering = snapshot()
+    view.tabletPoint(device: 1, at: .zero, pressure: 1)
+    precondition(snapshot() != hovering, "笔尖应随压感变化")
+    view.tabletLeft(1)
+    precondition(snapshot() != hovering, "离开感应区应恢复鼠标")
     let beforeScroll = snapshot()
     view.scrollMouse(-120)
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.09))
@@ -621,6 +669,9 @@ import AppKit
     let resting = snapshot()
     RunLoop.current.run(until: restingTime.addingTimeInterval(31.5))
     precondition(snapshot() != resting, "Idle timer did not render the yawn")
+    let drifting = snapshot()
+    RunLoop.current.run(until: restingTime.addingTimeInterval(31.75))
+    precondition(snapshot() != drifting, "同一瞌睡帧内的 Z 应持续移动")
     view.pressKey(0)
     RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.65))
     precondition(snapshot() == resting, "Key input did not restore the awake face")

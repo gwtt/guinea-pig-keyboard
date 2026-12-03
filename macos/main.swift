@@ -81,6 +81,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var settingsController: PetSettingsViewController?
     private var eventTap: CFMachPort?
     private var eventSource: CFRunLoopSource?
+    private var tabletInput = TabletInput()
     private var skinID = PetSkin.all[0].id
     private var nickname = ""
     private var scale = defaultPetScale
@@ -99,6 +100,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var keyCount: UInt64 = 0
     private var clickCount: UInt64 = 0
     private let updater = PetUpdateChecker()
+    private var installingUpdate = false
     private let peers = LocalPeers()
     private let friends = FriendDesktop()
     private let baseSize = NSSize(width: 310, height: 238.7)
@@ -449,7 +451,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         guard let controller = settingsController else { return }
         controller.setSignEditor(peers.signText)
         checkForUpdate()
-        controller.setUpdateAvailable(updater.downloadURL != nil)
+        refreshUpdateButton()
         refreshLoginAtStartup()
         refreshSettings()
         let source: NSView = anchor ?? pet
@@ -460,13 +462,34 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     }
     private func checkForUpdate() {
         updater.check { [weak self] in
-            guard let self = self else { return }
-            self.settingsController?.setUpdateAvailable(self.updater.downloadURL != nil)
+            self?.refreshUpdateButton()
         }
     }
     private func downloadUpdate() {
-        guard let url = updater.downloadURL else { return }
-        NSWorkspace.shared.open(url)
+        guard !installingUpdate, let release = updater.available else { return }
+        guard release.sha256 != nil else { NSWorkspace.shared.open(release.url); return }
+        installingUpdate = true
+        refreshUpdateButton()
+        MacUpdateInstaller.install(release, beforeRelaunch: { [weak self] in
+            self?.savePosition()
+            self?.flushCounts()
+        }) { [weak self] error in
+            guard let self else { return }
+            if let error {
+                self.installingUpdate = false
+                self.refreshUpdateButton()
+                let alert = NSAlert()
+                alert.messageText = "更新未完成"
+                alert.informativeText = error.localizedDescription
+                alert.addButton(withTitle: "关闭")
+                alert.addButton(withTitle: "下载官方安装包")
+                if alert.runModal() == .alertSecondButtonReturn { NSWorkspace.shared.open(release.url) }
+            } else { NSApp.terminate(nil) }
+        }
+    }
+    private func refreshUpdateButton() {
+        settingsController?.setUpdateAvailable(updater.available != nil, installing: installingUpdate,
+                                               manual: updater.available?.sha256 == nil)
     }
     private func refreshLoginAtStartup() {
         do {
@@ -531,7 +554,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private func startEventTap() {
         guard eventTap == nil, CGPreflightListenEventAccess() else { return }
         let types: [CGEventType] = [.keyDown, .flagsChanged, .mouseMoved, .leftMouseDragged, .rightMouseDragged,
-                                   .otherMouseDragged, .leftMouseDown, .rightMouseDown, .scrollWheel]
+                                   .otherMouseDragged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+                                   .leftMouseUp, .rightMouseUp, .otherMouseUp, .scrollWheel, .tabletPointer, .tabletProximity]
         let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         let callback: CGEventTapCallBack = { _, type, event, info in
             guard let info = info else { return Unmanaged.passUnretained(event) }
@@ -557,6 +581,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let tap = eventTap { CFMachPortInvalidate(tap) }
         eventSource = nil
         eventTap = nil
+        tabletInput = TabletInput()
+        pet?.resetTablet()
     }
     private func flushCounts() {
         guard countsDirty else { return }
@@ -573,6 +599,13 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             heldModifiers.removeAll()
             anonymousInput.stop()
             return
+        }
+        let tablet = tabletInput.sample(type, event)
+        switch tablet {
+        case let .point(id, position, pressure):
+            if window.isVisible { pet.tabletPoint(device: id, at: position, pressure: pressure) }
+        case let .proximity(id): pet.tabletLeft(id)
+        case nil: break
         }
         switch type {
         case .keyDown:
@@ -605,6 +638,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 } else { heldModifiers.remove(code) }
             }
         case .mouseMoved, .leftMouseDragged, .rightMouseDragged, .otherMouseDragged:
+            if tablet != nil { return }
             let dx = Double(event.getIntegerValueField(.mouseEventDeltaX))
             let dy = Double(event.getIntegerValueField(.mouseEventDeltaY))
             pet.localMouseMove(dx: dx, dy: dy)

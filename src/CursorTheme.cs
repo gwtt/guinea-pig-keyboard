@@ -16,16 +16,7 @@ namespace WheekKeys
         private const uint PersonCursorId = 32672;
         private const string CursorsRegPath = @"Control Panel\Cursors";
 
-        private static readonly Dictionary<string, string> SystemRoles = new Dictionary<string, string>
-        {
-            { "Arrow", "arrow" }, { "Hand", "hand" }, { "IBeam", "ibeam" },
-            { "Wait", "busy" }, { "AppStarting", "working" },
-            { "Help", "help" }, { "Crosshair", "precision" }, { "NWPen", "pen" },
-            { "No", "unavailable" }, { "UpArrow", "alternate" }, { "SizeAll", "move" },
-            { "Pin", "location" }, { "Person", "person" },
-            { "SizeNS", "resize-ns" }, { "SizeWE", "resize-we" },
-            { "SizeNWSE", "resize-nwse" }, { "SizeNESW", "resize-nesw" }
-        };
+        private static readonly Dictionary<string, string> SystemRoles = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private static readonly string[] LegacyDefaultRoles = { "Arrow", "Hand", "IBeam", "Wait", "AppStarting" };
 
@@ -60,17 +51,29 @@ namespace WheekKeys
             new Color[] { Color.FromArgb(245, 245, 245), Color.FromArgb(80, 80, 80), Color.FromArgb(190, 190, 190) },
             false, new RoleSpec[0]);
 
-        private static readonly RoleSpec[] PixelRoles = {
-            new RoleSpec("arrow", 4, 4), new RoleSpec("help", 4, 4),
-            new RoleSpec("working", 4, 4), new RoleSpec("busy", 50, 28),
-            new RoleSpec("ibeam", 20, 32), new RoleSpec("precision", 32, 32),
-            new RoleSpec("pen", 6, 56), new RoleSpec("unavailable", 48, 16),
-            new RoleSpec("hand", 2, 14), new RoleSpec("alternate", 32, 2),
-            new RoleSpec("location", 32, 60), new RoleSpec("person", 30, 14),
-            new RoleSpec("move", 32, 32), new RoleSpec("resize-we", 32, 32),
-            new RoleSpec("resize-ns", 32, 32), new RoleSpec("resize-nwse", 32, 32),
-            new RoleSpec("resize-nesw", 32, 32)
-        };
+        private static readonly RoleSpec[] PixelRoles = LoadRoles();
+
+        private static RoleSpec[] LoadRoles()
+        {
+            var roles = new List<RoleSpec>();
+            using (var stream = typeof(CursorTheme).Assembly.GetManifestResourceStream("cursor-roles.txt"))
+            using (var reader = new StreamReader(stream))
+            {
+                string line;
+                while ((line = reader.ReadLine()) != null)
+                {
+                    line = line.Trim();
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    var fields = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    int x, y;
+                    if (fields.Length != 5 || !int.TryParse(fields[1], out x) || !int.TryParse(fields[2], out y)
+                        || x < 0 || x >= 64 || y < 0 || y >= 64) throw new InvalidDataException("无效的指针角色：" + line);
+                    SystemRoles.Add(fields[3], fields[0]);
+                    roles.Add(new RoleSpec(fields[0], x, y));
+                }
+            }
+            return roles.ToArray();
+        }
 
         internal static readonly CursorTheme[] All = new CursorTheme[]
         {

@@ -60,6 +60,7 @@ final class PetView: NSView {
             blinkTimer = nil
             doze = nil
             lastInput = ProcessInfo.processInfo.systemUptime
+            letters = SleepLetters()
             scheduleBlink()
             needsDisplay = true
         }
@@ -217,6 +218,8 @@ final class PetView: NSView {
     private var scrollDirection: CGFloat = 0
     private var mousePosition = CGPoint(x: 31, y: 243)
     private var mouseDestination = CGPoint(x: 31, y: 243)
+    private var pen = TabletPenPose()
+    private var letters = SleepLetters()
     private var mouseGrip: CGFloat = 0
     private var rightButton = false
     var showKeyLabels = true { didSet { needsDisplay = true } }
@@ -238,7 +241,23 @@ final class PetView: NSView {
         lastLocalKey = now
         if now < panicUntil { wake(now) }
     }
+    func tabletPoint(device: Int64, at point: CGPoint, pressure: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let delta = pen.point(device: device, at: point, pressure: pressure, time: now)
+        if delta != .zero { moveMouse(dx: delta.x, dy: delta.y) } else { noteInput(now) }
+        lastMouseUse = now
+        wake(now)
+    }
+    func tabletLeft(_ device: Int64) {
+        pen.leave(device)
+        needsDisplay = true
+    }
+    func resetTablet() {
+        pen = TabletPenPose()
+        needsDisplay = true
+    }
     func localMouseMove(dx: Double, dy: Double) {
+        guard !pen.active(at: ProcessInfo.processInfo.systemUptime) else { return }
         moveMouse(dx: dx, dy: dy)
         guard dx.isFinite, dy.isFinite else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -284,6 +303,8 @@ final class PetView: NSView {
             blinkTimer = nil
             blinkStarted = nil
             doze = nil
+            pen = TabletPenPose()
+            letters = SleepLetters()
             gazeFrame = 0
             gazeDX = 0
             gazeDY = 0
@@ -301,7 +322,8 @@ final class PetView: NSView {
         let idle = ProcessInfo.processInfo.systemUptime - lastInput
         let pose = sleepDelay.flatMap { Self.dozePose(idle: idle, delay: $0) }
         doze = pose?.frame
-        let delay = pose?.remaining ?? min(Double.random(in: 3...6), max(0.01, (sleepDelay ?? .infinity) - idle))
+        let frameTime = window?.isVisible == true ? 0.08 : Double.infinity
+        let delay = pose.map { min($0.remaining, frameTime) } ?? min(Double.random(in: 3...6), max(0.01, (sleepDelay ?? .infinity) - idle))
         let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             guard let self = self else { return }
             self.blinkTimer = nil
@@ -318,6 +340,7 @@ final class PetView: NSView {
         RunLoop.main.add(timer, forMode: .common)
     }
     func noteInput(_ now: TimeInterval, twitch: Bool = false) {
+        letters.recordActivity(at: now, lastInput: lastInput, delay: sleepDelay)
         lastInput = now
         if twitch && now - mouthStarted >= 0.270 { mouthStarted = now }
         if doze != nil {
@@ -325,7 +348,7 @@ final class PetView: NSView {
             blinkTimer?.invalidate()
             blinkTimer = nil
             scheduleBlink()
-            needsDisplay = true
+            wake(now)
         }
     }
     func selectSkin(_ id: String) {
@@ -449,6 +472,7 @@ final class PetView: NSView {
         advanceMouse(now)
         if !left.active && !right.active && !rearLeft.active && !rearRight.active && mouseGrip == 0 && mousePosition == mouseDestination
             && now - lastMouseUse > 0.250 && blinkStarted == nil && gazeFrame == 0
+            && !letters.fading(at: now) && !pen.active(at: now)
             && now - celebrationStarted > 1.6 && now - popcornStarted >= 0.840 && now >= panicUntil {
             timer?.invalidate()
             timer = nil
@@ -557,6 +581,25 @@ final class PetView: NSView {
         CGPoint(x: mousePosition.x + (rightButton ? -6 : 6), y: mousePosition.y + 11)
     }
 
+    private func drawPen(_ ctx: CGContext) {
+        ctx.saveGState()
+        ctx.translateBy(x: (mousePosition.x + 3).rounded(), y: (mousePosition.y - 2).rounded())
+        let press = pen.pressure
+        ctx.rotate(by: (pen.angle + press * 8) * .pi / 180)
+        ctx.translateBy(x: 0, y: press * 2)
+        ctx.setFillColor(red: 77/255, green: 72/255, blue: 91/255, alpha: 1)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: -3, y: -24, width: 6, height: 29), cornerWidth: 2, cornerHeight: 2, transform: nil))
+        ctx.fillPath()
+        ctx.setFillColor(red: 187/255, green: 174/255, blue: 185/255, alpha: 1)
+        ctx.fill(CGRect(x: -2, y: -19, width: 1, height: 17))
+        ctx.setFillColor(red: 43/255, green: 37/255, blue: 50/255, alpha: 1)
+        ctx.move(to: CGPoint(x: -3, y: 4))
+        ctx.addLine(to: CGPoint(x: 3, y: 4))
+        ctx.addLine(to: CGPoint(x: 0, y: 10))
+        ctx.closePath()
+        ctx.fillPath()
+        ctx.restoreGState()
+    }
     private func drawMouse(_ ctx: CGContext, press: CGFloat) {
         guard let mouse = deskImage("mouse") else { return }
         let down = press.rounded()
@@ -707,6 +750,16 @@ final class PetView: NSView {
             drawBubble(right, now, true, bodyRect, scale, ctx)
             if skin.usesDrawnArt { drawBubble(rearLeft, now, true, bodyRect, scale, ctx); drawBubble(rearRight, now, true, bodyRect, scale, ctx) }
         }
+        letters.draw(at: now, lastInput: lastInput, delay: sleepDelay,
+                     anchor: CGPoint(x: bodyRect.maxX + 5, y: bodyRect.minY + 32)) { point, cell, opacity in
+            ctx.setFillColor(red: 130/255, green: 105/255, blue: 85/255, alpha: opacity)
+            let unit = CGFloat(cell)
+            ctx.fill(CGRect(x: point.x, y: point.y, width: 5 * unit, height: unit))
+            ctx.fill(CGRect(x: point.x, y: point.y + 4 * unit, width: 5 * unit, height: unit))
+            for row in 1...3 {
+                ctx.fill(CGRect(x: point.x + CGFloat(4 - row) * unit, y: point.y + CGFloat(row) * unit, width: unit, height: unit))
+            }
+        }
         if now - celebrationStarted < 1.6 {
             let text = celebrationText as NSString
             let style: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: 17), .foregroundColor: NSColor.systemPink]
@@ -722,7 +775,7 @@ final class PetView: NSView {
     }
     private func drawDeskAndPaws(_ pose: Pose, at now: TimeInterval, mousePress: CGFloat, offset: CGPoint, angle: CGFloat, _ ctx: CGContext) {
         drawKeyboard(ctx, at: now)
-        drawMouse(ctx, press: mousePress)
+        if pen.active(at: now) { drawPen(ctx) } else { drawMouse(ctx, press: mousePress) }
         ctx.saveGState()
         ctx.translateBy(x: pose.body.midX + offset.x, y: pose.body.midY + offset.y)
         ctx.rotate(by: angle)

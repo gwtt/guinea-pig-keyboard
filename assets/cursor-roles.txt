@@ -1,0 +1,18 @@
+# Artwork  HotspotX64 HotspotY64 WindowsRole macOS system cursor names (@N = minimum OS major, - = no equivalent)
+arrow        4  4 Arrow       com.apple.coregraphics.Arrow,com.apple.coregraphics.ArrowS@26
+help         4  4 Help        com.apple.cursor.40
+working      4  4 AppStarting com.apple.cursor.4
+busy        50 28 Wait        com.apple.coregraphics.Wait
+ibeam       20 32 IBeam       com.apple.coregraphics.IBeam,com.apple.coregraphics.IBeamXOR,com.apple.coregraphics.IBeamS@26
+precision   32 32 Crosshair   com.apple.cursor.7,com.apple.cursor.8
+pen          6 56 NWPen       -
+unavailable 48 16 No          com.apple.cursor.3
+hand         2 14 Hand        com.apple.cursor.13
+alternate   32  2 UpArrow     -
+location    32 60 Pin         -
+person      30 14 Person      -
+move        32 32 SizeAll     com.apple.coregraphics.Move,com.apple.cursor.11
+resize-we   32 32 SizeWE      com.apple.cursor.28,com.apple.cursor.19
+resize-ns   32 32 SizeNS      com.apple.cursor.32,com.apple.cursor.23
+resize-nwse 32 32 SizeNWSE    com.apple.cursor.34
+resize-nesw 32 32 SizeNESW    com.apple.cursor.30

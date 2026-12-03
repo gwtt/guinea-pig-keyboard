@@ -9,16 +9,16 @@ Windows 使用 C# 和 WPF，macOS 使用 Swift 和 AppKit。两端共用仓库�
 | 启动和退出 | `Program.Main` 启动应用，`PetWindow` 创建场景、托盘和定时器，在窗口关闭时保存设置并释放输入和联机资源。[App.cs](src/App.cs) | `WheekKeysApp.main` 启动应用，`AppDelegate.applicationDidFinishLaunching` 恢复设置、创建面板并绑定输入与联机回调。[main.swift](macos/main.swift) |
 | 调整大小、拖动、鼠标穿透 | `PetWindow.ApplySize` 调整场景视口，`WindowPlacement` 处理工作区、拖动和吸附。[App.cs](src/App.cs) · [WindowPlacement.cs](src/WindowPlacement.cs) | `AppDelegate.resizeWindow` 和 `updateWindowAppearance` 更新面板大小、透明度和鼠标响应。[main.swift](macos/main.swift) |
 | 加设置项 | 装扮、桌面、房间和更多从[面板导航](src/PetSettings.Panel.cs)进入。毛色和饰品选择、[独立预览与告示牌草稿](src/PetSettings.Preview.cs)经 `PetWindow` 改状态。读写入口是 `RestoreSettings` 和 `SaveSettings`。[PetSettings.cs](src/PetSettings.cs) · [App.cs](src/App.cs) | `PetSettingsViewController` 通过回调交给 `AppDelegate`，后者更新场景和 `UserDefaults`。[PetSettings.swift](macos/PetSettings.swift) · [main.swift](macos/main.swift) |
-| 开机自启和版本更新 | 注册项和更新逻辑分别在 [StartupRegistration.cs](src/StartupRegistration.cs) 和 [AppUpdater.cs](src/AppUpdater.cs)。 | 自启入口是 `LoginAtStartup`，版本检查是 `PetUpdateChecker`。[main.swift](macos/main.swift) · [PetSettings.swift](macos/PetSettings.swift) |
+| 开机自启和版本更新 | 注册项和更新逻辑分别在 [StartupRegistration.cs](src/StartupRegistration.cs) 和 [AppUpdater.cs](src/AppUpdater.cs)。 | 自启入口是 `LoginAtStartup`，[版本检查](macos/PetUpdateChecker.swift)读取官方发布信息，[安装器](macos/MacUpdateInstaller.swift)校验安装包、替换应用并在启动失败时回退。[main.swift](macos/main.swift) · [PetSettings.swift](macos/PetSettings.swift) |
 
 Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算，第 6、12 槽保留给旧版，第 15 槽存饰品，第 16 槽存告示牌，第 17 槽存私密房间的动作分享偏好。Mac 的对应键是 `shareActivity`。新增字段时在末尾追加，验证旧档缺字段时的默认值、新档重启和写入失败后的界面状态。[Windows 旧档和写入失败测试](tools/PixelSkinSmokeTest.cs)
 
 ## 键鼠输入与动作动画
 
 - Windows 从 `DesktopInput` 进 `PetWindow.OnKey` 或 `OnClick`，一条路径更新计数和本机场景，另一条交给 `LocalPeers` 判断是否发送。数位板走独立的 `PenInput`。[DesktopInput.cs](src/DesktopInput.cs) · [App.cs](src/App.cs) · [PixelPetScene.cs](src/PixelPetScene.cs) · [PenInput.cs](src/PenInput.cs)
-- macOS 的具体键位由 `AppDelegate.handleEvent` 交给 `PetView` 和 `LocalPeers`。HID 补充通道通过 `AnonymousKeyboardInput` 去重，只触发本机匿名敲击动画。[main.swift](macos/main.swift) · [AnonymousKeyboardInput.swift](macos/AnonymousKeyboardInput.swift) · [PetView.swift](macos/PetView.swift)
+- macOS 的具体键位由 `AppDelegate.handleEvent` 交给 `PetView` 和 `LocalPeers`。[数位板输入](macos/TabletInput.swift)接收笔事件及鼠标事件携带的笔压。HID 补充通道通过 `AnonymousKeyboardInput` 去重，只触发本机匿名敲击动画。[main.swift](macos/main.swift) · [AnonymousKeyboardInput.swift](macos/AnonymousKeyboardInput.swift) · [PetView.swift](macos/PetView.swift)
 - 改键帽位置、标签或左右爪时，改生成器再运行 `node tools/generate-keyboard-layout.cjs`。两端渲染读取生成的布局。改联机键位还要核对 Mac 键码与 Windows 扫描码的转换。[生成器](tools/generate-keyboard-layout.cjs) · [共享布局](assets/keyboard-layout.txt) · [Windows 布局读取](src/KeyboardArt.cs) · [macOS 键码转换](macos/NetworkKeyCodes.swift)
-- 改嘴型、睡眠或惊跳时，从场景调用处定位状态变化。两端共用打瞌睡帧表，Windows 把嘴型、睡眠和特殊反应拆在独立文件中。[帧表](assets/pixel/doze.txt) · [MouthAnimation.cs](src/MouthAnimation.cs) · [IdleSleepAnimation.cs](src/IdleSleepAnimation.cs) · [PetReactions.cs](src/PetReactions.cs) · [PetView.swift](macos/PetView.swift)
+- 改嘴型、睡眠或惊跳时，从场景调用处定位状态变化。两端共用打瞌睡帧表。Mac 的笔压、睡眠字母和唤醒淡出见 [PetMotion.swift](macos/PetMotion.swift)。Windows 把嘴型、睡眠和特殊反应拆在独立文件中。[帧表](assets/pixel/doze.txt) · [MouthAnimation.cs](src/MouthAnimation.cs) · [IdleSleepAnimation.cs](src/IdleSleepAnimation.cs) · [PetReactions.cs](src/PetReactions.cs) · [PetView.swift](macos/PetView.swift)
 
 ## 小猪的内置外观与饰品
 
@@ -29,8 +29,8 @@ Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算�
 ## 键鼠皮肤与系统指针
 
 - 两端共用四套横向键盘和直放鼠标。键盘图集上半张是静止帧，下半张按共享键位裁出按下效果。鼠标使用同一张图，朝向小猪，按下时在对应按钮绘制主题色高亮。[Windows 主题](src/DeskSkin.cs) · [Windows 键帽绘制](src/PixelKeyboardArt.cs) · [Windows 鼠标绘制](src/PixelPetScene.cs) · [Mac 绘制](macos/PetView.swift)
-- 两端的回归会逐文件对照打包资源和仓库原图，覆盖宠物、键鼠、饰品、指针 PNG 和共享帧表。[Windows 资源校验](tools/test-pixel-skins.ps1) · [Mac 安装包校验](macos/test-package.sh)
-- 改系统指针，看 `CursorTheme` 中的主题 ID、指针角色和热点，再对照资源目录。Windows 同时打包 PNG 和 ANI，Mac 打包 PNG。验证切换和恢复时覆盖横向、纵向和两个对角线缩放指针。[Windows 指针](src/CursorTheme.cs) · [Mac 指针](macos/CursorTheme.swift) · [指针素材](assets/cursors)
+- 两端的回归会逐文件对照打包资源和仓库原图，覆盖宠物、键鼠、饰品、指针 PNG、ANI 及共享数据表。[Windows 资源校验](tools/test-pixel-skins.ps1) · [Mac 安装包校验](macos/test-package.sh)
+- 改系统指针，看 `CursorTheme` 中的主题 ID、指针角色和热点，再对照资源目录。两端从[同一张表](assets/cursor-roles.txt)读取系统角色和热点，打包同一套 PNG、ANI。Mac 将 [ANI 帧序和时长](macos/CursorAnimation.swift)转换为系统指针动画。手写、向上箭头、位置和联系人四种 Windows 角色在表中标记为 Mac 无对应项。验证切换和恢复时覆盖横向、纵向和两个对角线缩放指针。[Windows 指针](src/CursorTheme.cs) · [Mac 指针](macos/CursorTheme.swift) · [指针素材](assets/cursors)
 
 ## 联机房间、好友与告示牌
 
@@ -58,6 +58,6 @@ Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算�
 | Windows 房间和好友桌面 | 构建后运行 [./tools/test-friend-network.ps1](tools/test-friend-network.ps1)。覆盖内存中继、入房、动作和好友窗口。真实 Windows ↔ Mac 收发另需两端同房验证。 |
 | Windows 外观、设置或数位板 | [./tools/test-pixel-skins.ps1](tools/test-pixel-skins.ps1) 检查设置往返、外观包、资源、窗口行为和笔输入模拟。 |
 | Windows 动画 | [./tools/test-mouth-animation.ps1](tools/test-mouth-animation.ps1) 覆盖嘴型和饰品组合的实际渲染。[./tools/test-sleep-animation.ps1](tools/test-sleep-animation.ps1) 覆盖睡醒。[./tools/test-drawn-prone.ps1](tools/test-drawn-prone.ps1) 覆盖手绘趴姿四爪。 |
-| macOS 安装包 | 在 Mac 上依次运行 `bash macos/build.sh` 和 `bash macos/test-package.sh dist/WheekKeys-macOS.zip`。从 ZIP 解包，检查双架构、签名、内置冒烟和应用启动。[打包验收](macos/test-package.sh) · [内置冒烟](macos/SmokeTest.swift) |
+| macOS 安装包 | 在 Mac 上依次运行 `bash macos/build.sh` 和 `bash macos/test-package.sh dist/WheekKeys-macOS.zip`。从 ZIP 解包，检查双架构、签名和应用启动。内置冒烟覆盖笔压、睡眠与指针动画，并在临时目录验证[更新、校验失败和启动回退](macos/UpdatePackageSmokeTest.swift)。[打包验收](macos/test-package.sh) · [内置冒烟](macos/SmokeTest.swift) |
 
 Windows CI 运行联机、像素皮肤、嘴型、睡眠和手绘趴姿五组脚本。Mac CI 分别在 Apple Silicon 和 Intel 上运行同一份安装包及共享联机用例。[GitHub Actions 工作流](.github/workflows/windows.yml)

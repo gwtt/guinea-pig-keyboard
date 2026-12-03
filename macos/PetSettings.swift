@@ -1,96 +1,5 @@
 import AppKit
 
-final class PetUpdateChecker {
-    private struct Release: Decodable {
-        struct Asset: Decodable { let name: String; let browser_download_url: String }
-        let tag_name: String
-        let draft: Bool
-        let prerelease: Bool
-        let assets: [Asset]
-    }
-    private enum InvalidRelease: Error { case version }
-    private let endpoint = URL(string: "https://api.github.com/repos/gwtt/guinea-pig-keyboard/releases/latest")!
-    private static let releasePage = URL(string: "https://github.com/gwtt/guinea-pig-keyboard/releases/latest")!
-    private var checking = false
-    private var lastSuccess: TimeInterval?
-    private(set) var downloadURL: URL?
-
-    private static func version(_ value: String) -> [Int]? {
-        let value = value.hasPrefix("v") ? String(value.dropFirst()) : value
-        let parts = value.split(separator: ".", omittingEmptySubsequences: false)
-        guard (2...3).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
-              parts.allSatisfy({ Int($0) != nil }) else { return nil }
-        return parts.map { Int($0)! } + Array(repeating: 0, count: 3 - parts.count)
-    }
-
-    static func updateURL(data: Data, currentVersion: String) throws -> URL? {
-        let release = try JSONDecoder().decode(Release.self, from: data)
-        guard let current = version(currentVersion), let latest = version(release.tag_name) else { throw InvalidRelease.version }
-        guard !release.draft, !release.prerelease, current.lexicographicallyPrecedes(latest), let asset = release.assets.first(where: { $0.name == "WheekKeys-macOS.zip" }),
-              let url = URL(string: asset.browser_download_url), url.scheme == "https", url.host == "github.com",
-              url.user == nil, url.password == nil, url.port == nil, url.query == nil, url.fragment == nil,
-              url.path == "/gwtt/guinea-pig-keyboard/releases/download/\(release.tag_name)/WheekKeys-macOS.zip" else { return nil }
-        return url
-    }
-
-    static func updateURL(releasePage page: URL, currentVersion: String) throws -> URL? {
-        let tag = page.lastPathComponent
-        guard page.scheme == "https", page.host == releasePage.host, page.user == nil, page.password == nil,
-              page.port == nil, page.query == nil, page.fragment == nil, tag.hasPrefix("v"),
-              page.path == "/gwtt/guinea-pig-keyboard/releases/tag/\(tag)",
-              let latest = version(tag), let current = version(currentVersion) else { throw InvalidRelease.version }
-        guard current.lexicographicallyPrecedes(latest) else { return nil }
-        return URL(string: "https://github.com/gwtt/guinea-pig-keyboard/releases/download/\(tag)/WheekKeys-macOS.zip")
-    }
-
-    func check(completion: @escaping () -> Void) {
-        if checking || lastSuccess.map({ ProcessInfo.processInfo.systemUptime - $0 < 300 }) == true { return }
-        checking = true
-        var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        request.setValue("WheekKeys-macOS", forHTTPHeaderField: "User-Agent")
-        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
-        URLSession.shared.dataTask(with: request) { [weak self] data, response, error in
-            guard let self = self else { return }
-            if let status = (response as? HTTPURLResponse)?.statusCode, status == 403 || status == 429 {
-                self.checkReleasePage(current: current, completion: completion)
-                return
-            }
-            let result: Result<URL?, Error>
-            if error == nil, (response as? HTTPURLResponse)?.statusCode == 200, let data = data {
-                result = Result { try Self.updateURL(data: data, currentVersion: current) }
-            } else {
-                result = .failure(error ?? URLError(.badServerResponse))
-            }
-            self.finish(result, completion: completion)
-        }.resume()
-    }
-
-    private func checkReleasePage(current: String, completion: @escaping () -> Void) {
-        var request = URLRequest(url: Self.releasePage, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
-        request.httpMethod = "HEAD"
-        URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
-            guard let self = self else { return }
-            guard let response = response as? HTTPURLResponse, response.statusCode == 200, let page = response.url else {
-                self.finish(.failure(error ?? URLError(.badServerResponse)), completion: completion)
-                return
-            }
-            self.finish(Result { try Self.updateURL(releasePage: page, currentVersion: current) }, completion: completion)
-        }.resume()
-    }
-
-    private func finish(_ result: Result<URL?, Error>, completion: @escaping () -> Void) {
-        DispatchQueue.main.async {
-            self.checking = false
-            if case .success(let url) = result {
-                self.downloadURL = url
-                self.lastSuccess = ProcessInfo.processInfo.systemUptime
-            }
-            completion()
-        }
-    }
-}
-
 final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     var onSelectSkin: ((String) -> Void)?
     var onOpacityChange: ((Double) -> Void)?
@@ -225,7 +134,7 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         updateButton.isBordered = false
         updateButton.font = .systemFont(ofSize: 11)
         updateButton.contentTintColor = darkBrown
-        updateButton.toolTip = "在浏览器下载 macOS 版本，需手动安装"
+        updateButton.toolTip = "下载并校验新版，安装后重新打开桌宠"
         updateButton.isHidden = true
         add(updateButton, x: 12, top: 265, width: 256, height: 28, to: groupPage)
 
@@ -545,7 +454,10 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         add(quit, trailing: 0, top: 310, width: 136, height: 32, to: groupPage)
     }
 
-    func setUpdateAvailable(_ available: Bool) {
+    func setUpdateAvailable(_ available: Bool, installing: Bool = false, manual: Bool = false) {
+        updateButton.isEnabled = !installing
+        updateButton.title = installing ? "正在更新…" : manual ? "下载新版安装包" : "更新到最新版本"
+        updateButton.toolTip = manual ? "打开官方安装包下载页面" : "下载并校验新版，安装后重新打开桌宠"
         updateButton.isHidden = !available
         tabs.setLabel(available ? "更多 ·" : "更多", forSegment: 3)
     }

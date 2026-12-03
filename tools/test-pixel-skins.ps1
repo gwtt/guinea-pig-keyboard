@@ -15,7 +15,7 @@ function Assert-EmbeddedAsset($file, $resourceName) {
         }
     } finally { $stream.Dispose() }
 }
-foreach ($file in 'avatar.png', 'qq-group.png', 'keyboard-layout.txt', 'pixel/doze.txt') {
+foreach ($file in 'avatar.png', 'qq-group.png', 'keyboard-layout.txt', 'cursor-roles.txt', 'pixel/doze.txt') {
     Assert-EmbeddedAsset (Join-Path $assetRoot $file) ([IO.Path]::GetFileName($file))
 }
 $prefixes = @{ 'pixel' = 'pixel-'; 'pixel/coats' = 'coat-'; 'drawn' = 'drawn-' }
@@ -24,10 +24,23 @@ foreach ($dir in $prefixes.Keys) {
         Assert-EmbeddedAsset $asset.FullName ($prefixes[$dir] + $asset.Name)
     }
 }
-foreach ($asset in Get-ChildItem -LiteralPath (Join-Path $assetRoot 'cursors') -Filter '*.png' -File -Recurse) {
+foreach ($asset in Get-ChildItem -LiteralPath (Join-Path $assetRoot 'cursors') -File -Recurse | Where-Object { $_.Extension -in '.png', '.ani' }) {
     Assert-EmbeddedAsset $asset.FullName ('cursor-' + $asset.Directory.Name + '-' + $asset.Name)
 }
-Write-Output 'PASS: packaged artwork and keyboard layout match the shared source files'
+$cursorType = $package.GetType('WheekKeys.CursorTheme', $true)
+$staticFlags = [Reflection.BindingFlags]'Static,NonPublic'
+$instanceFlags = [Reflection.BindingFlags]'Instance,NonPublic'
+$systemRoles = $cursorType.GetField('SystemRoles', $staticFlags).GetValue($null)
+$artRoles = @($cursorType.GetField('PixelRoles', $staticFlags).GetValue($null) | ForEach-Object {
+    $_.GetType().GetField('Role', $instanceFlags).GetValue($_)
+})
+foreach ($theme in Get-ChildItem -LiteralPath (Join-Path $assetRoot 'cursors') -Directory) {
+    $artwork = @(Get-ChildItem -LiteralPath $theme.FullName -Filter '*.png' -File | Select-Object -ExpandProperty BaseName)
+    if ((Compare-Object $artRoles $artwork) -or (Compare-Object @($systemRoles.Values) $artwork)) {
+        throw "Cursor role table differs from artwork in $($theme.Name)"
+    }
+}
+Write-Output 'PASS: packaged artwork, cursor roles and shared tables match both themes'
 $frameworkDir = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319'
 if (-not (Test-Path -LiteralPath (Join-Path $frameworkDir 'csc.exe'))) {
     $frameworkDir = Join-Path $env:WINDIR 'Microsoft.NET/Framework/v4.0.30319'

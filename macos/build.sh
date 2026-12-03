@@ -20,13 +20,13 @@ if [ -d assets/cursors ]; then
   for dir in assets/cursors/*/; do
     [ -d "$dir" ] || continue
     theme="$(basename "$dir")"
-    for file in "$dir"*.png; do
+    for file in "$dir"*.png "$dir"*.ani; do
       [ -f "$file" ] || continue
       cp "$file" "$app/Contents/Resources/cursor-$theme-$(basename "$file")"
     done
   done
 fi
-cp assets/keyboard-layout.txt "$app/Contents/Resources/keyboard-layout.txt"
+cp assets/keyboard-layout.txt assets/cursor-roles.txt "$app/Contents/Resources/"
 mkdir "$work/WheekKeys.iconset"
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" assets/avatar.png --out "$work/WheekKeys.iconset/icon_${size}x${size}.png" >/dev/null
@@ -36,9 +36,11 @@ done
 iconutil -c icns "$work/WheekKeys.iconset" -o "$app/Contents/Resources/WheekKeys.icns"
 for arch in arm64 x86_64; do
   xcrun swiftc -import-objc-header macos/WheekArchive.h -swift-version 5 -parse-as-library -O -target "$arch-apple-macos11.0" \
-    macos/main.swift macos/AnonymousKeyboardInput.swift macos/PetSkin.swift macos/CursorTheme.swift macos/PetView.swift macos/PetSettings.swift macos/FriendDesktop.swift \
+    macos/main.swift macos/AnonymousKeyboardInput.swift macos/TabletInput.swift macos/PetSkin.swift \
+    macos/CursorTheme.swift macos/CursorAnimation.swift macos/PetView.swift macos/PetMotion.swift \
+    macos/PetSettings.swift macos/PetUpdateChecker.swift macos/MacUpdateInstaller.swift macos/FriendDesktop.swift \
     macos/LocalPeers.swift macos/RoomTransport.swift macos/RoomMembership.swift macos/RoomDirectory.swift \
-    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PeerProtocolSmokeTest.swift \
+    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PetMotionSmokeTest.swift macos/UpdatePackageSmokeTest.swift macos/PeerProtocolSmokeTest.swift \
     -larchive -framework IOKit -framework Carbon -o "$work/WheekKeys-$arch"
 done
 lipo -create "$work/WheekKeys-arm64" "$work/WheekKeys-x86_64" -output "$app/Contents/MacOS/WheekKeys"
