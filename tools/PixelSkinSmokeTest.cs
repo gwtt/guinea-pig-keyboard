@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using System.IO;
-using System.IO.Compression;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -51,12 +50,26 @@ internal static class PixelSkinSmokeTest
             settings = (Window)Activator.CreateInstance(assembly.GetType("WheekKeys.PetSettings", true), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, new[] { owner }, null);
             CheckSettingsLabels(settings, assembly, owner);
             CheckAccessories(settings, owner, profile, restore);
-            var signEditor = LogicalElements(settings).OfType<TextBox>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "霓虹牌文字");
-            var saveSign = LogicalElements(settings).OfType<Button>().Single(x => System.Windows.Automation.AutomationProperties.GetAutomationId(x) == "save-neon-sign");
+            var signTab = LogicalElements(settings).OfType<RadioButton>().Single(tab => Equals(tab.Content, "告示牌"));
+            signTab.IsChecked = true;
+            var preview = Field(settings, "previewScene");
+            var previewSign = preview.GetType().GetProperty("SignText", BindingFlags.NonPublic | BindingFlags.Instance);
+            var signEditor = LogicalElements(settings).OfType<TextBox>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "告示牌文字");
+            var saveSign = LogicalElements(settings).OfType<Button>().Single(x => System.Windows.Automation.AutomationProperties.GetAutomationId(x) == "save-sign");
+            string savedBefore = File.ReadAllLines(profile)[16];
             signEditor.Text = "  下班一起吃草  ";
+            Check((string)previewSign.GetValue(preview, null) == "下班一起吃草" && File.ReadAllLines(profile)[16] == savedBefore, "editing updates only the preview");
+            LogicalElements(settings).OfType<RadioButton>().Single(tab => Equals(tab.Content, "键鼠")).IsChecked = true;
+            Check((string)previewSign.GetValue(preview, null) == savedBefore, "other sections show the committed sign");
+            signTab.IsChecked = true;
+            Check(signEditor.Text == "  下班一起吃草  ", "switching sections preserves the draft");
             saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(signEditor.Text == "下班一起吃草" && File.ReadAllLines(profile)[16] == signEditor.Text, "sign editor saves the normalized line");
+            signEditor.Text = string.Concat(Enumerable.Repeat("🥕", 24));
+            Check(saveSign.IsEnabled && ((TextBlock)Field(settings, "signCount")).Text == "24 / 24", "count Unicode scalars");
+            string lastValid = signEditor.Text;
             signEditor.Text = new string('草', 25);
+            Check(!saveSign.IsEnabled && (string)previewSign.GetValue(preview, null) == lastValid, "over-limit input keeps the last valid preview");
             saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(File.ReadAllLines(profile)[16] == "下班一起吃草", "an invalid edit preserves the saved sign");
             restore.Invoke(owner, null);
@@ -167,7 +180,7 @@ internal static class PixelSkinSmokeTest
                     && Convert.ToInt64(windowType.GetProperty("ClickCount", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).GetValue(owner, null)) == 6789
                     && (string)windowType.GetProperty("Nickname", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).GetValue(owner, null) == "测试豚鼠", "legacy placeholder keeps subsequent fields aligned");
             }
-            CheckPacks(assembly, owner);
+            CheckRetiredSkinProfile(owner, profile, restore);
             CheckRenderLifecycle(assembly);
             CheckNetworkCompatibility(assembly);
             CheckReleaseSelection(assembly);
@@ -302,8 +315,12 @@ internal static class PixelSkinSmokeTest
             "settings version label appears in smaller muted text");
         Button update = LogicalElements(settings).OfType<Button>().Single(button => System.Windows.Automation.AutomationProperties.GetAutomationId(button) == "install-update");
         Check(update.Visibility == Visibility.Collapsed, "update button hidden initially");
-        Check(Object.ReferenceEquals(LogicalTreeHelper.GetParent(title), LogicalTreeHelper.GetParent(update)), "update button is on the title row");
-        Check(!Object.ReferenceEquals(LogicalTreeHelper.GetParent(versionLabel), LogicalTreeHelper.GetParent(update)), "version has its own row");
+        var morePage = (DependencyObject)Field(settings, "moreScroll");
+        Check(LogicalElements(morePage).Contains(update) && LogicalElements(morePage).Contains(versionLabel), "More contains version and update");
+        var tabs = LogicalElements(settings).OfType<RadioButton>().ToArray();
+        Check(tabs.Single(tab => Equals(tab.Content, "装扮")).IsChecked == true &&
+            tabs.Single(tab => Equals(tab.Content, "毛色")).IsChecked == true, "opens on outfit and coats");
+        tabs.Single(tab => Equals(tab.Content, "桌面")).IsChecked = true;
         Check(ButtonText(update) == "更新到最新版本", "fixed update button text");
         Check(!LogicalElements(settings).OfType<Button>().Any(button => ButtonText(button) == "检查更新"), "no manual update check button");
         Check(LogicalElements(settings).OfType<Button>().Any(button => ButtonText(button) == "反馈问题"), "settings feedback entry");
@@ -329,6 +346,13 @@ internal static class PixelSkinSmokeTest
         ((Window)owner).Opacity = 1;
         owner.GetType().GetMethod("RestoreSettings", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(owner, null);
         Check(view.Visibility == Visibility.Collapsed && ((Window)owner).Opacity == 0, "zero size and opacity survive saving and loading");
+        var restoreButton = (Button)Field(settings, "restore");
+        restoreButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(size.Value == 60 && opacity.Value == 100, "recover both zero values");
+        opacity.Value = 45;
+        size.Value = 0;
+        restoreButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Check(size.Value == 60 && opacity.Value == 45, "restoring a hidden pet preserves nonzero opacity");
         size.Value = 100;
         opacity.Value = 100;
         Check(((Window)owner).Width == 310 && ((Window)owner).Opacity == 1 && view.Visibility == Visibility.Visible, "both appearance sliders recover from zero");
@@ -340,7 +364,7 @@ internal static class PixelSkinSmokeTest
             var visible = grid.Children.OfType<FrameworkElement>().Where(tile => tile.Visibility == Visibility.Visible).ToArray();
             Check(visible.Length == (group == "趴趴猪" ? 8 : 7) && visible.All(tile => Equals(tile.Tag, group)), "filter " + group);
         }
-        Check(LogicalText(settings).Contains("前往爱发电支持 →"), "support entry");
+        Check(LogicalText(morePage).Contains("爱发电支持"), "support entry");
         object updater = owner.GetType().GetProperty("Updater", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(owner, null);
         Type updaterType = updater.GetType();
         Type releaseType = updaterType.GetNestedType("Release", BindingFlags.NonPublic);
@@ -381,7 +405,7 @@ internal static class PixelSkinSmokeTest
         try
         {
             Environment.SetEnvironmentVariable(brokerKey, "invalid");
-            tabs.Single(tab => Equals(tab.Content, "联机")).IsChecked = true;
+            tabs.Single(tab => Equals(tab.Content, "房间")).IsChecked = true;
             Check(Field(settings, "roomDirectory") != null, "opening lobby starts discovery");
             Check(!buttons.Any(button => ButtonText(button).Contains("房间键盘")), "联机页没有独立的键盘按钮");
             foreach (bool isPublic in new[] { false, true })
@@ -432,7 +456,7 @@ internal static class PixelSkinSmokeTest
             }
             Check(Equals(roomCode.GetValue(network, null), code) && (bool)roomPublic.GetValue(network, null), "row joins listed room");
             click("退出房间");
-            tabs.Single(tab => Equals(tab.Content, "外观")).IsChecked = true;
+            tabs.Single(tab => Equals(tab.Content, "装扮")).IsChecked = true;
             Check(Field(settings, "roomDirectory") == null, "leaving lobby stops discovery");
         }
         finally
@@ -543,82 +567,16 @@ internal static class PixelSkinSmokeTest
         Dispatcher.PushFrame(frame);
     }
 
-    private static void CheckPacks(Assembly assembly, object owner)
+    private static void CheckRetiredSkinProfile(object owner, string profile, MethodInfo restore)
     {
-        MethodInfo read = assembly.GetType("WheekKeys.WheekPackLoader", true).GetMethod("Read", BindingFlags.Static | BindingFlags.NonPublic);
-        foreach (string mode in new[] { "pixel", "drawn" })
-        {
-            byte[] data;
-            using (var stream = new MemoryStream())
-            {
-                using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, true))
-                using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
-                    writer.Write("{\"id\":\"smoke\",\"name\":\"Smoke\",\"mode\":\"" + mode + "\"}");
-                data = stream.ToArray();
-            }
-            if (mode == "pixel")
-            {
-                object skin = read.Invoke(null, new object[] { data });
-                Check((string)skin.GetType().GetField("Id").GetValue(skin) == "wheek-smoke", "pixel pack loads");
-            }
-            else
-            {
-                bool rejected = false;
-                try { read.Invoke(null, new object[] { data }); }
-                catch (TargetInvocationException error) { rejected = error.InnerException is InvalidDataException; }
-                Check(rejected, "drawn pack rejected");
-            }
-        }
-        Type loader = assembly.GetType("WheekKeys.WheekPackLoader", true);
-        Type skinType = assembly.GetType("WheekKeys.PetSkin", true);
-        MethodInfo install = loader.GetMethod("Install", BindingFlags.Static | BindingFlags.NonPublic);
-        MethodInfo uninstall = loader.GetMethod("Uninstall", BindingFlags.Static | BindingFlags.NonPublic);
-        string root = Path.Combine(Path.GetTempPath(), "wheek-pack-test-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        try
-        {
-            string source = Path.Combine(root, "source.wheek"), directory = Path.Combine(root, "installed");
-            Action<string> write = delegate(string name) {
-                using (var file = File.Create(source))
-                using (var zip = new ZipArchive(file, ZipArchiveMode.Create))
-                using (var writer = new StreamWriter(zip.CreateEntry("manifest.json").Open()))
-                    writer.Write("{\"id\":\"smoke\",\"name\":\"" + name + "\"}");
-            };
-            write("First");
-            object first = install.Invoke(null, new object[] { source, directory });
-            Check((string)skinType.GetProperty("Group").GetValue(first, null) == "自定义", "custom pack group");
-            write("Second");
-            object second = install.Invoke(null, new object[] { source, directory });
-            Check((string)skinType.GetField("Name").GetValue(second) == "Second", "pack replacement");
-            string canonical = Path.Combine(directory, "smoke.wheek");
-            string foreign = Path.Combine(directory, "other.wheek");
-            File.Copy(canonical, foreign);
-            Check(!(bool)uninstall.Invoke(null, new object[] { "pixel-tricolor", directory }), "built-in pack protected");
-            Check((bool)uninstall.Invoke(null, new object[] { "wheek-smoke", directory }), "custom pack removed");
-            loader.GetMethod("LoadInstalled", BindingFlags.Static | BindingFlags.NonPublic).Invoke(null, new object[] { directory });
-            Check(!File.Exists(canonical) && File.Exists(foreign) && skinType.GetMethod("Find").Invoke(null, new object[] { "wheek-smoke" }) == null, "noncanonical pack ignored");
-            install.Invoke(null, new object[] { source, directory });
-            File.Delete(canonical);
-            Directory.CreateDirectory(canonical);
-            File.WriteAllText(Path.Combine(canonical, "keep"), "keep");
-            bool rejectedDirectory = false;
-            try { uninstall.Invoke(null, new object[] { "wheek-smoke", directory }); }
-            catch (TargetInvocationException e) { rejectedDirectory = e.InnerException is IOException || e.InnerException is UnauthorizedAccessException; }
-            Check(rejectedDirectory && File.Exists(Path.Combine(canonical, "keep")) && skinType.GetMethod("Find").Invoke(null, new object[] { "wheek-smoke" }) != null, "pack directory protected");
-            Directory.Delete(canonical, true);
-            uninstall.Invoke(null, new object[] { "wheek-smoke", directory });
-            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-            var ownerType = owner.GetType();
-            ownerType.GetField("ready", instance).SetValue(owner, true);
-            ownerType.GetMethod("ImportSkin", instance).Invoke(owner, new object[] { source });
-            string settingsPath = (string)Field(owner, "settingsPath");
-            Check(File.ReadAllLines(settingsPath)[5] == "wheek-smoke", "import selects and saves the custom skin");
-            object selected = ownerType.GetProperty("ActiveSkin", instance).GetValue(owner, null);
-            ownerType.GetMethod("UninstallSkin", instance).Invoke(owner, new[] { selected });
-            Check(File.ReadAllLines(settingsPath)[5] == "pixel-tricolor" && File.Exists(source), "removing the active skin saves fallback and preserves source");
-            Directory.Delete(Path.Combine(Path.GetDirectoryName(settingsPath), "skins"));
-        }
-        finally { Directory.Delete(root, true); }
+        string[] lines = File.ReadAllLines(profile);
+        lines[5] = "wheek-old-coat";
+        File.WriteAllLines(profile, lines);
+        restore.Invoke(owner, null);
+        const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
+        object skin = owner.GetType().GetProperty("ActiveSkin", instance).GetValue(owner, null);
+        Check((string)skin.GetType().GetField("Id").GetValue(skin) == "pixel-tricolor" && !((Window)owner).AllowDrop, "retired local pack falls back to built-in tricolor");
+        Check((string)owner.GetType().GetProperty("Nickname", instance).GetValue(owner, null) == lines[9], "legacy nickname survives fallback");
     }
 
     private static void CheckRenderLifecycle(Assembly assembly)

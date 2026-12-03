@@ -96,7 +96,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     private var opacity = 1.0
     private var deskSkin = "meadow"
     private var cursorThemeID = "system"
-    private var packDirectory: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/WheekKeys/skins", isDirectory: true) }
     private var keyCount: UInt64 = 0
     private var clickCount: UInt64 = 0
     private let updater = PetUpdateChecker()
@@ -107,7 +106,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         checkForUpdate()
-        WheekPackLoader.loadInstalled(directory: packDirectory)
         opacity = min(1, max(0, defaults.object(forKey: "opacity") as? Double ?? 1))
         let savedDesk = defaults.string(forKey: "deskSkin")
         deskSkin = PetView.deskSkins.first { $0.id == savedDesk }?.id ?? "meadow"
@@ -156,7 +154,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         pet.accessories = PetAccessories(code: defaults.string(forKey: "accessories")) ?? []
         pet.onOpenSettings = { [weak self] in self?.showSettings() }
         pet.onPetHead = { [weak self] in self?.pet.celebrate() }
-        pet.onDropPack = { [weak self] in self?.installSkin(from: $0) }
         anonymousInput.onPulse = { [weak self] in
             guard let self else { return }
             self.pet.pressAnonymousKey()
@@ -240,7 +237,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         add("桌宠设置…", #selector(showSettingsFromMenu(_:)), to: menu)
         menu.addItem(.separator())
         let skins = NSMenu()
-        for (index, title) in ["短毛", "长毛", "趴趴猪", "自定义"].enumerated() {
+        for (index, title) in ["短毛", "长毛", "趴趴猪"].enumerated() {
             let members = PetSkin.all.filter { $0.settingsGroup == index }
             guard !members.isEmpty else { continue }
             let group = NSMenuItem(title: title, action: nil, keyEquivalent: "")
@@ -342,12 +339,12 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         showSettings(anchor: statusItem.button)
     }
     private func showSettings(anchor: NSView? = nil) {
-        if settingsPopover?.isShown == true { return }
+        if settingsPopover?.isShown == true {
+            settingsPopover?.contentViewController?.view.window?.makeKeyAndOrderFront(nil)
+            return
+        }
         if settingsController == nil {
             let created = PetSettingsViewController()
-            created.onDropPack = { [weak self] in self?.installSkin(from: $0) }
-            created.onInstallSkin = { [weak self] in self?.installSkin() }
-            created.onDeleteSkin = { [weak self] in self?.deleteSkin() }
             created.onOpacityChange = { [weak self] value in
                 guard let self else { return }
                 self.opacity = value
@@ -443,7 +440,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             created.onClose = { [weak self] in self?.settingsPopover?.performClose(nil) }
             settingsController = created
             let popover = NSPopover()
-            popover.behavior = .transient
+            popover.behavior = .applicationDefined
             popover.animates = true
             popover.contentViewController = created
             popover.contentSize = created.view.frame.size
@@ -460,30 +457,6 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         if let popoverWindow = settingsPopover?.contentViewController?.view.window {
             popoverWindow.makeFirstResponder(controller.view)
         }
-    }
-    private func installSkin() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false; panel.canChooseFiles = true; panel.allowsMultipleSelection = false
-        panel.allowedFileTypes = ["wheek"]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        installSkin(from: url)
-    }
-    private func installSkin(from url: URL) {
-        do { let skin = try WheekPackLoader.install(url: url, directory: packDirectory); settingsController?.reloadSkins(); applySkin(skin.id) }
-        catch { NSAlert(error: error).runModal() }
-    }
-    private func deleteSkin() {
-        guard PetSkin.find(skinID)?.isCustom == true else { NSAlert(error: WheekPackError.invalid("请选择已安装的自定义外观。")).runModal(); return }
-        let alert = NSAlert()
-        alert.messageText = "删除当前自定义外观？"
-        alert.informativeText = "删除后可重新安装外观包。"
-        alert.addButton(withTitle: "删除"); alert.addButton(withTitle: "取消")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            guard try WheekPackLoader.uninstall(id: skinID, directory: packDirectory) else { throw WheekPackError.invalid("请选择已安装的自定义外观。") }
-            settingsController?.reloadSkins(); applySkin(PetSkin.all[0].id)
-        }
-        catch { NSAlert(error: error).runModal() }
     }
     private func checkForUpdate() {
         updater.check { [weak self] in

@@ -18,16 +18,16 @@ namespace WheekKeys
 {
     internal sealed partial class PetSettings : Window
     {
-        private static readonly Brush Paper = BrushFrom(252, 248, 238);
-        private static readonly Brush CardBg = BrushFrom(255, 253, 248);
-        private static readonly Brush Paper2 = BrushFrom(242, 235, 217);
-        private static readonly Brush PaperHover = BrushFrom(234, 224, 200);
-        private static readonly Brush Ink = BrushFrom(74, 55, 40);
-        private static readonly Brush Muted = BrushFrom(131, 116, 97);
-        private static readonly Brush Sage = BrushFrom(126, 148, 105);
-        private static readonly Brush SageSoft = BrushFrom(229, 238, 218);
-        private static readonly Brush Line = BrushFrom(229, 222, 201);
-        private static readonly Brush Danger = BrushFrom(178, 80, 62);
+        private static readonly Brush Paper = BrushFrom(255, 254, 249);
+        private static readonly Brush CardBg = Brushes.White;
+        private static readonly Brush Paper2 = BrushFrom(237, 250, 244);
+        private static readonly Brush Ink = BrushFrom(24, 62, 54);
+        private static readonly Brush Muted = BrushFrom(79, 104, 95);
+        private static readonly Brush Sage = BrushFrom(0, 107, 80);
+        private static readonly Brush Accent = BrushFrom(121, 230, 183);
+        private static readonly Brush SageSoft = BrushFrom(215, 250, 233);
+        private static readonly Brush Line = BrushFrom(191, 220, 204);
+        private static readonly Brush Danger = BrushFrom(163, 53, 55);
         private static readonly ControlTemplate ButtonTemplate = CreateButtonTemplate();
         private static readonly ControlTemplate SwitchTemplate = CreateSwitchTemplate();
         private static readonly ControlTemplate SliderTemplate = CreateSliderTemplate();
@@ -38,16 +38,15 @@ namespace WheekKeys
         private readonly Dictionary<string, Button> cursorThemeButtons = new Dictionary<string, Button>();
         private readonly TextBlock cursorStatus = Label(10.5, Muted);
         private readonly UniformGrid skinGrid = new UniformGrid { Columns = 3, Rows = 0, Margin = new Thickness(-2, 6, -2, -2) };
-        private readonly TextBlock importStatus = Label(10.5, Muted), updateStatus = Label(10.5, Muted);
+        private readonly TextBlock updateStatus = Label(12, Muted);
         private ToggleButton startupSwitch;
         private readonly StartupRegistration startupRegistration;
         private readonly TextBlock startupStatus = Label(10.5, Muted);
-        private readonly DispatcherTimer deactivateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         private Button installUpdate;
         private readonly Dictionary<string, Button> groupButtons = new Dictionary<string, Button>();
-        private readonly TextBlock emptySkins = Label(11, Muted);
+        private readonly TextBlock groupCount = Label(12, Muted);
         private string selectedGroup;
-        private bool closing, showingImportDialog, refreshingStartup;
+        private bool refreshingStartup;
 
         public PetSettings(PetWindow owner) : this(owner, StartupRegistration.CurrentUser) { }
 
@@ -55,307 +54,45 @@ namespace WheekKeys
         {
             this.owner = owner;
             this.startupRegistration = startupRegistration;
-            Title = "豚鼠键盘设置";
-            Width = 352;
-            Height = 456;
+            Title = "豚鼠键盘";
+            Width = 720;
+            Height = 464;
             WindowStyle = WindowStyle.None;
             AllowsTransparency = true;
             Background = Brushes.Transparent;
             Topmost = true;
             ShowInTaskbar = false;
-            ShowActivated = true;
-            ResizeMode = ResizeMode.NoResize;
+            ResizeMode = ResizeMode.CanResizeWithGrip;
             WindowStartupLocation = WindowStartupLocation.Manual;
             UseLayoutRounding = true;
             SnapsToDevicePixels = true;
-
-            Grid layout = new Grid();
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            StackPanel header = BuildHeader();
-            Grid.SetRow(header, 0);
-            layout.Children.Add(header);
-
-            selectedGroup = owner.ActiveSkin.IsCustom ? "短毛" : owner.ActiveSkin.Group;
-            ScrollViewer appearancePage = BuildAppearancePage();
-            ScrollViewer preferencesPage = BuildPreferencesPage();
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI");
+            Foreground = Ink;
+            TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+            selectedGroup = owner.ActiveSkin.Group;
             networkPage = BuildNetworkPage();
-            StackPanel groupPage = BuildGroupPage();
-            Grid.SetRow(appearancePage, 2);
-            Grid.SetRow(preferencesPage, 2);
-            Grid.SetRow(networkPage, 2);
-            Grid.SetRow(groupPage, 2);
-            layout.Children.Add(appearancePage);
-            layout.Children.Add(preferencesPage);
-            layout.Children.Add(networkPage);
-            layout.Children.Add(groupPage);
-
-            Border tabs = BuildTabs(appearancePage, preferencesPage, networkPage, groupPage);
-            Grid.SetRow(tabs, 1);
-            layout.Children.Add(tabs);
-
-            Grid footer = BuildFooter();
-            Grid.SetRow(footer, 3);
-            layout.Children.Add(footer);
-
-            Border shell = new Border
-            {
-                Margin = new Thickness(8),
-                Padding = new Thickness(14, 12, 14, 11),
-                CornerRadius = new CornerRadius(16),
-                Background = Paper,
-                BorderBrush = Line,
-                BorderThickness = new Thickness(1),
-                Effect = new DropShadowEffect { Color = Color.FromRgb(47, 37, 25), BlurRadius = 24, ShadowDepth = 6, Opacity = 0.22 }
-            };
-            shell.Child = layout;
-            Content = shell;
-            WheekPackLoader.EnableDrop(this, ImportSkin);
-
-            PreviewKeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.Key == Key.Escape)
-                {
-                    if (nameEditor.IsVisible) CancelRename();
-                    else Close();
-                    e.Handled = true;
-                }
-            };
-            Closing += delegate { closing = true; };
-            Activated += delegate { deactivateTimer.Stop(); };
-            Deactivated += delegate { if (!closing && !showingImportDialog) deactivateTimer.Start(); };
-            deactivateTimer.Tick += delegate
-            {
-                if (PetWindow.IsKeyDown(0x01)) return;
-                deactivateTimer.Stop();
-                if (!IsActive && !closing && !showingImportDialog) Close();
+            Content = BuildPanel();
+            SelectInitialPage();
+            SizeChanged += delegate { ReflowPanel(); };
+            Activated += delegate { RefreshOwnerControls(); };
+            PreviewKeyDown += delegate(object sender, KeyEventArgs e) {
+                if (e.Key != Key.Escape) return;
+                if (previewNameEditor.IsVisible) CancelPreviewRename();
+                else if (nameEditor.IsVisible) CancelRename();
+                else if (currentPage == "装扮" && currentSection == "告示牌" && signInput.Text != owner.SignText)
+                    signInput.Text = owner.SignText;
+                else Close();
+                e.Handled = true;
             };
             owner.Updater.Changed += RefreshUpdate;
-            Closed += delegate
-            {
-                deactivateTimer.Stop();
+            Closed += delegate {
                 StopRoomDiscovery();
+                noticeTimer.Stop();
                 owner.Updater.Changed -= RefreshUpdate;
                 owner.SettingsClosed(this);
             };
             RefreshUpdate();
             RefreshState();
-        }
-
-        private ScrollViewer BuildAppearancePage()
-        {
-            StackPanel content = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
-            content.Children.Add(BuildSkinsCard());
-            content.Children.Add(BuildAccessoriesCard());
-            content.Children.Add(BuildDeskSkinsCard());
-            content.Children.Add(BuildCursorThemesCard());
-            return new ScrollViewer
-            {
-                Content = content,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            };
-        }
-
-        private ScrollViewer BuildPreferencesPage()
-        {
-            StackPanel content = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
-
-            StackPanel displayRows = new StackPanel();
-            displayRows.Children.Add(SliderRow("大小", "pet-size", owner.SizePercent, owner.SetSizePercent));
-            displayRows.Children.Add(Divider());
-            displayRows.Children.Add(SliderRow("透明度", "pet-opacity", owner.Opacity * 100, owner.SetOpacityPercent));
-            content.Children.Add(Card("显示", displayRows));
-            content.Children.Add(BuildSignCard());
-
-            StackPanel behaviorRows = new StackPanel();
-            ToggleButton labels = MakeSwitch(owner.LabelsVisible, delegate(bool value) { owner.SetLabels(value); });
-            ToggleButton passthrough = MakeSwitch(owner.MouseClickThrough, delegate(bool value) { owner.SetClickThrough(value); });
-            AutomationProperties.SetAutomationId(labels, "toggle-key-bubbles");
-            AutomationProperties.SetName(labels, "按键气泡");
-            AutomationProperties.SetAutomationId(passthrough, "toggle-mouse-pass-through");
-            AutomationProperties.SetName(passthrough, "鼠标穿透");
-            behaviorRows.Children.Add(BuildToggleRow("按键气泡", "敲击键盘时弹出当前键帽", labels));
-            behaviorRows.Children.Add(Divider());
-            behaviorRows.Children.Add(BuildToggleRow("鼠标穿透", "开启后按住 Alt 可临时拖动", passthrough));
-            behaviorRows.Children.Add(Divider());
-            startupSwitch = MakeSwitch(false, SetStartupEnabled);
-            AutomationProperties.SetAutomationId(startupSwitch, "toggle-start-at-login");
-            AutomationProperties.SetName(startupSwitch, "开机自启");
-            behaviorRows.Children.Add(BuildToggleRow("开机自启", null, startupSwitch));
-            startupStatus.TextWrapping = TextWrapping.Wrap;
-            startupStatus.Margin = new Thickness(0, 2, 0, 2);
-            behaviorRows.Children.Add(startupStatus);
-            RefreshStartup(null);
-            Border behaviorCard = Card("交互与系统", behaviorRows);
-            behaviorCard.Margin = new Thickness(0, 9, 0, 0);
-            content.Children.Add(behaviorCard);
-
-            return new ScrollViewer
-            {
-                Content = content,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            };
-        }
-
-        private Border BuildSignCard()
-        {
-            var input = new TextBox { Text = owner.SignText, Padding = new Thickness(5, 3, 5, 3), VerticalContentAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(input, "霓虹牌文字");
-            var hint = Label(10.5, Muted);
-            hint.Text = "最多 24 个字符，同房间好友可见。留空保存可收起。";
-            hint.TextWrapping = TextWrapping.Wrap;
-            hint.Margin = new Thickness(0, 4, 0, 0);
-            Action save = delegate {
-                string error;
-                bool saved = owner.TrySetSignText(input.Text, out error);
-                if (saved) input.Text = owner.SignText;
-                hint.Text = saved ? (input.Text.Length == 0 ? "已收起牌子。" : "已保存，同房间好友可见。") : error;
-                hint.Foreground = saved ? Muted : Danger;
-            };
-            input.KeyDown += delegate(object sender, KeyEventArgs e) {
-                if (e.Key == Key.Enter) { save(); e.Handled = true; }
-            };
-            Button button = ActionButton("保存", SageSoft, save);
-            AutomationProperties.SetAutomationId(button, "save-neon-sign");
-            button.Margin = new Thickness(6, 0, 0, 0);
-            DockPanel.SetDock(button, Dock.Right);
-            var row = new DockPanel { Children = { button, input } };
-            Border card = Card("霓虹牌", new StackPanel { Children = { row, hint } });
-            card.Margin = new Thickness(0, 9, 0, 0);
-            return card;
-        }
-
-        private Border BuildTabs(UIElement appearancePage, UIElement preferencesPage, UIElement roomPage, UIElement groupPage)
-        {
-            UniformGrid tabs = new UniformGrid { Rows = 1, Columns = 4 };
-            RadioButton appearanceTab = PageTab("外观", appearancePage);
-            tabs.Children.Add(appearanceTab);
-            tabs.Children.Add(PageTab("设置", preferencesPage));
-            tabs.Children.Add(PageTab("联机", roomPage));
-            tabs.Children.Add(PageTab("关于", groupPage));
-            appearanceTab.IsChecked = true;
-            return new Border
-            {
-                Background = Paper2,
-                Padding = new Thickness(3),
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 8, 0, 9),
-                Child = tabs
-            };
-        }
-
-        private RadioButton PageTab(string name, UIElement page)
-        {
-            RadioButton tab = new RadioButton
-            {
-                Content = name,
-                Template = ButtonTemplate,
-                Height = 27,
-                FontSize = 11.5,
-                Foreground = Muted,
-                Background = Brushes.Transparent,
-                BorderBrush = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                HorizontalContentAlignment = HorizontalAlignment.Center,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Cursor = Cursors.Hand,
-                GroupName = "settingsPages"
-            };
-            AutomationProperties.SetName(tab, name);
-            page.Visibility = Visibility.Collapsed;
-            tab.Checked += delegate
-            {
-                tab.Background = CardBg;
-                tab.Foreground = Ink;
-                tab.FontWeight = FontWeights.SemiBold;
-                page.Visibility = Visibility.Visible;
-                RefreshActivity();
-            };
-            tab.Unchecked += delegate
-            {
-                tab.Background = Brushes.Transparent;
-                tab.Foreground = Muted;
-                tab.FontWeight = FontWeights.Normal;
-                page.Visibility = Visibility.Collapsed;
-                if (page == networkPage) StopRoomDiscovery();
-            };
-            return tab;
-        }
-
-        private StackPanel BuildGroupPage()
-        {
-            const string afdianUrl = "https://afdian.com/a/guinea_pig_garden";
-            StackPanel page = new StackPanel { Margin = new Thickness(0, 2, 0, 2) };
-
-            StackPanel afdianBody = new StackPanel();
-            afdianBody.Children.Add(new TextBlock
-            {
-                Text = "♥ 爱发电支持豚鼠",
-                FontSize = 13,
-                FontWeight = FontWeights.Bold,
-                Foreground = Ink,
-                Margin = new Thickness(0, 0, 0, 9)
-            });
-            Button support = MakeButton(
-                new TextBlock { Text = "前往爱发电支持 →", FontSize = 12, FontWeight = FontWeights.SemiBold },
-                Sage, Brushes.White, double.NaN, 33);
-            support.BorderBrush = Sage;
-            AutomationProperties.SetName(support, "在爱发电支持豚鼠");
-            support.Click += delegate { PetWindow.OpenLink(afdianUrl, "爱发电"); };
-            afdianBody.Children.Add(support);
-            page.Children.Add(new Border
-            {
-                Background = BrushFrom(247, 241, 222),
-                BorderBrush = BrushFrom(217, 195, 140),
-                BorderThickness = new Thickness(1.2),
-                CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(12, 11, 12, 11),
-                Child = afdianBody
-            });
-
-            Grid qqGrid = new Grid();
-            qqGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            qqGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel qqInfo = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
-            qqInfo.Children.Add(new TextBlock
-            {
-                Text = "QQ 交流群",
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Ink
-            });
-            qqInfo.Children.Add(new TextBlock
-            {
-                Text = "用手机 QQ 扫描右侧二维码加入",
-                FontSize = 10.5,
-                Foreground = Muted,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 5, 0, 0)
-            });
-            qqGrid.Children.Add(qqInfo);
-            Image code = new Image { Source = LoadSettingsImage("qq-group.png"), Width = 124, Height = 124, Stretch = Stretch.Uniform };
-            AutomationProperties.SetName(code, "QQ 群二维码");
-            Border qrFrame = new Border
-            {
-                Background = Paper,
-                BorderBrush = Line,
-                BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(5),
-                Child = code
-            };
-            Grid.SetColumn(qrFrame, 1);
-            qqGrid.Children.Add(qrFrame);
-            Border qqCard = CardFrame(qqGrid);
-            qqCard.Margin = new Thickness(0, 10, 0, 0);
-            page.Children.Add(qqCard);
-
-            return page;
         }
 
         internal void PlaceAt(double left, double top)
@@ -364,98 +101,26 @@ namespace WheekKeys
             Top = top;
         }
 
-        private StackPanel BuildHeader()
-        {
-            Grid row = new Grid { Margin = new Thickness(1, 0, 1, 8) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            Image avatar = new Image { Width = 32, Height = 32, Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 9, 0) };
-            avatar.Source = LoadSettingsImage("avatar.png");
-            Grid.SetColumn(avatar, 0);
-            row.Children.Add(avatar);
-
-            StackPanel title = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            installUpdate = ActionButton("更新到最新版本", SageSoft, async delegate { await owner.InstallUpdateAsync(); });
-            AutomationProperties.SetAutomationId(installUpdate, "install-update");
-            installUpdate.Height = 22;
-            installUpdate.Padding = new Thickness(8, 0, 8, 0);
-            installUpdate.Margin = new Thickness(7, 0, 0, 0);
-            DockPanel.SetDock(installUpdate, Dock.Right);
-            DockPanel headline = new DockPanel
-            {
-                Children =
-                {
-                    installUpdate,
-                    new TextBlock
-                    {
-                        Text = "豚鼠键盘",
-                        FontSize = 15,
-                        FontWeight = FontWeights.Bold,
-                        Foreground = Ink,
-                        VerticalAlignment = VerticalAlignment.Center
-                    }
-                }
-            };
-            title.Children.Add(headline);
-            string version = typeof(PetSettings).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
-            title.Children.Add(new TextBlock { Text = "v" + version, FontSize = 9.5, Foreground = Muted, Margin = new Thickness(0, 1, 0, 0) });
-            updateStatus.Margin = new Thickness(0, 2, 0, 0);
-            updateStatus.TextWrapping = TextWrapping.Wrap;
-            title.Children.Add(updateStatus);
-            Grid.SetColumn(title, 1);
-            row.Children.Add(title);
-
-            Button close = MakeButton(new TextBlock { Text = "×", FontSize = 17, Margin = new Thickness(0, -2, 0, 0) }, Paper2, Muted, 26, 26);
-            close.Padding = new Thickness(0);
-            close.BorderBrush = Brushes.Transparent;
-            AutomationProperties.SetAutomationId(close, "settings-close");
-            AutomationProperties.SetName(close, "关闭设置");
-            close.Click += delegate { Close(); };
-            Grid.SetColumn(close, 2);
-            row.Children.Add(close);
-            return new StackPanel { Children = { row, new Border { Height = 1, Background = Line } } };
-        }
-
         private Border BuildSkinsCard()
         {
             StackPanel body = new StackPanel();
-            body.Children.Add(new TextBlock
-            {
-                Text = "豚鼠毛色",
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Ink,
-                Margin = new Thickness(0, 0, 0, 7)
-            });
-
-            UniformGrid groups = new UniformGrid { Rows = 1, Columns = 3 };
+            var heading = new DockPanel();
+            DockPanel.SetDock(groupCount, Dock.Right);
+            heading.Children.Add(groupCount);
+            heading.Children.Add(Heading("毛色"));
+            body.Children.Add(heading);
+            var groups = new UniformGrid { Rows = 1, Margin = new Thickness(0, 8, 0, 2) };
             foreach (string name in new[] { "短毛", "长毛", "趴趴猪" })
             {
                 string group = name;
                 Button tab = ActionButton(group, Brushes.Transparent, delegate { ShowSkinGroup(group); });
-                tab.Height = 24;
-                tab.Padding = new Thickness(4, 0, 4, 0);
                 tab.BorderThickness = new Thickness(0);
-                ((TextBlock)tab.Content).FontSize = 11;
                 groupButtons.Add(group, tab);
                 groups.Children.Add(tab);
             }
-            body.Children.Add(new Border
-            {
-                Background = Paper2,
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(2.5),
-                Child = groups
-            });
-
+            body.Children.Add(groups);
             body.Children.Add(skinGrid);
-            importStatus.TextWrapping = TextWrapping.Wrap;
-            importStatus.Margin = new Thickness(1, 6, 1, 0);
-            importStatus.Visibility = Visibility.Collapsed;
-            body.Children.Add(importStatus);
-            RefreshSkinButtons();
+            BuildSkinButtons();
             return CardFrame(body);
         }
 
@@ -468,7 +133,6 @@ namespace WheekKeys
             rows.Children.Add(AccessoryRow("耳机", "headphones", PetAccessories.Headphones, accessoryStatus));
             rows.Children.Add(accessoryStatus);
             Border card = Card("饰品", rows);
-            card.Margin = new Thickness(0, 9, 0, 0);
             return card;
         }
 
@@ -478,7 +142,7 @@ namespace WheekKeys
             bool refreshing = false;
             toggle = MakeSwitch((owner.Accessories & accessory) != 0, delegate(bool wear) {
                 if (refreshing) return;
-                if (owner.SetAccessory(accessory, wear)) { status.Visibility = Visibility.Collapsed; return; }
+                if (owner.SetAccessory(accessory, wear)) { status.Visibility = Visibility.Collapsed; RefreshPreview(); return; }
                 refreshing = true;
                 toggle.IsChecked = (owner.Accessories & accessory) != 0;
                 refreshing = false;
@@ -497,8 +161,8 @@ namespace WheekKeys
                 DeskSkin current = desk;
                 StackPanel content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
                 content.Children.Add(new Image { Source = current.SwatchImage(), Width = 18, Height = 14, Stretch = Stretch.Uniform });
-                content.Children.Add(new TextBlock { Text = current.Name, FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center, Foreground = Ink, Margin = new Thickness(5, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = current.Name });
-                Button button = MakeButton(content, Paper, Ink, double.NaN, 32);
+                content.Children.Add(new TextBlock { Text = current.Name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, Foreground = Ink, Margin = new Thickness(5, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = current.Name });
+                Button button = MakeButton(content, Paper, Ink, double.NaN, 40);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
                 button.Padding = new Thickness(6, 2, 4, 2);
                 button.Margin = new Thickness(2);
@@ -509,8 +173,7 @@ namespace WheekKeys
                 deskSkinButtons[current.Id] = button;
                 grid.Children.Add(button);
             }
-            Border card = Card("键鼠皮肤", grid);
-            card.Margin = new Thickness(0, 9, 0, 0);
+            Border card = Card("键盘和鼠标", grid);
             return card;
         }
 
@@ -538,10 +201,10 @@ namespace WheekKeys
                 }
                 content.Children.Add(new TextBlock
                 {
-                    Text = current.Name, FontSize = 10.5, VerticalAlignment = VerticalAlignment.Center,
+                    Text = current.Name, FontSize = 12, VerticalAlignment = VerticalAlignment.Center,
                     Foreground = Ink, Margin = new Thickness(6, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis
                 });
-                Button button = MakeButton(content, Paper, Ink, double.NaN, 32);
+                Button button = MakeButton(content, Paper, Ink, double.NaN, 40);
                 button.HorizontalContentAlignment = HorizontalAlignment.Left;
                 button.Padding = new Thickness(7, 2, 5, 2);
                 button.Margin = new Thickness(2);
@@ -552,8 +215,8 @@ namespace WheekKeys
                 button.Click += delegate
                 {
                     string message = owner.SetCursorTheme(current);
-                    cursorStatus.Text = message;
-                    cursorStatus.Visibility = string.IsNullOrEmpty(message) ? Visibility.Collapsed : Visibility.Visible;
+                    cursorStatus.Text = owner.ActiveCursorTheme == current ? "" : message;
+                    cursorStatus.Visibility = string.IsNullOrEmpty(cursorStatus.Text) ? Visibility.Collapsed : Visibility.Visible;
                     RefreshState();
                 };
                 cursorThemeButtons[current.Id] = button;
@@ -562,48 +225,41 @@ namespace WheekKeys
             body.Children.Add(grid);
             cursorStatus.TextWrapping = TextWrapping.Wrap;
             cursorStatus.Margin = new Thickness(1, 6, 1, 0);
-            cursorStatus.Text = "仅修改当前用户指针，随时可切回「系统默认」";
+            cursorStatus.Visibility = Visibility.Collapsed;
             body.Children.Add(cursorStatus);
             Border card = Card("鼠标指针", body);
-            card.Margin = new Thickness(0, 9, 0, 0);
             return card;
         }
 
-        private void RefreshSkinButtons()
+        private void BuildSkinButtons()
         {
-            skinGrid.Children.Clear();
-            skinButtons.Clear();
-            foreach (PetSkin skin in PetSkin.Available)
+            foreach (PetSkin skin in PetSkin.All)
             {
                 PetSkin current = skin;
-                StackPanel content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
-                content.Children.Add(BuildSwatch(current));
-                content.Children.Add(new TextBlock { Text = current.Name, FontSize = 10, VerticalAlignment = VerticalAlignment.Center, Foreground = Ink, Margin = new Thickness(5, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = current.Name });
-                Button button = MakeButton(content, Paper, Ink, double.NaN, 31);
-                button.HorizontalContentAlignment = HorizontalAlignment.Left;
-                button.Padding = new Thickness(6, 2, 4, 2);
+                var portrait = new Image { Source = Portrait(skin), Width = 66, Height = 36, Stretch = Stretch.Uniform };
+                RenderOptions.SetBitmapScalingMode(portrait, BitmapScalingMode.NearestNeighbor);
+                var name = Label(12, Ink);
+                name.Text = skin.Name;
+                name.HorizontalAlignment = HorizontalAlignment.Center;
+                var content = new Grid();
+                content.Children.Add(new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { portrait, name } });
+                var mark = Label(12, Sage);
+                mark.Text = "✓";
+                mark.FontWeight = FontWeights.Bold;
+                mark.HorizontalAlignment = HorizontalAlignment.Right;
+                mark.VerticalAlignment = VerticalAlignment.Top;
+                content.Children.Add(mark);
+                Button button = MakeButton(content, CardBg, Ink, double.NaN, 64);
+                button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+                button.VerticalContentAlignment = VerticalAlignment.Stretch;
+                button.Padding = new Thickness(4, 2, 4, 3);
                 button.Margin = new Thickness(2);
-                button.Tag = current.Id;
-                AutomationProperties.SetAutomationId(button, "skin-" + current.Id);
-                AutomationProperties.SetName(button, current.Name);
+                button.Tag = skin.Group;
+                AutomationProperties.SetAutomationId(button, "skin-" + skin.Id);
+                AutomationProperties.SetName(button, skin.Name);
                 button.Click += delegate { owner.SetSkin(current); RefreshState(); };
-                skinButtons.Add(current.Id, button);
-                FrameworkElement tile = button;
-                if (current.IsCustom)
-                {
-                    var remove = ActionButton("×", Paper2, delegate { ConfirmUninstall(current); });
-                    remove.Padding = new Thickness(2, 0, 2, 0);
-                    remove.Width = 20;
-                    remove.Height = 31;
-                    remove.Margin = new Thickness(0, 2, 2, 2);
-                    remove.BorderBrush = Brushes.Transparent;
-                    remove.ToolTip = "删除 " + current.Name;
-                    AutomationProperties.SetName(remove, "删除 " + current.Name);
-                    DockPanel.SetDock(remove, Dock.Right);
-                    tile = new DockPanel { Children = { remove, button } };
-                }
-                tile.Tag = current.Group;
-                skinGrid.Children.Add(tile);
+                skinButtons.Add(skin.Id, button);
+                skinGrid.Children.Add(button);
             }
             ShowSkinGroup(selectedGroup);
         }
@@ -611,69 +267,22 @@ namespace WheekKeys
         private void ShowSkinGroup(string name)
         {
             selectedGroup = name;
-            bool empty = true;
+            int count = 0;
             foreach (FrameworkElement tile in skinGrid.Children)
             {
                 bool shown = (string)tile.Tag == name;
                 tile.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
-                if (shown) empty = false;
+                if (shown) count++;
             }
-            emptySkins.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+            groupCount.Text = count + " 款";
             foreach (var tab in groupButtons)
             {
                 bool active = tab.Key == name;
-                tab.Value.Background = active ? CardBg : Brushes.Transparent;
+                tab.Value.Background = active ? SageSoft : Brushes.Transparent;
                 TextBlock label = (TextBlock)tab.Value.Content;
-                label.Foreground = active ? Ink : Muted;
+                label.Foreground = active ? Sage : Muted;
                 label.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             }
-        }
-
-        private void ConfirmUninstall(PetSkin skin)
-        {
-            showingImportDialog = true;
-            try
-            {
-                if (MessageBox.Show(this, "删除已安装的「" + skin.Name + "」？", "删除自定义外观",
-                    MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-                ShowSkinStatus(owner.UninstallSkin(skin));
-            }
-            finally { showingImportDialog = false; }
-        }
-
-        internal void SkinImported(string message)
-        {
-            selectedGroup = owner.ActiveSkin.IsCustom ? "短毛" : owner.ActiveSkin.Group;
-            ShowSkinStatus(message);
-        }
-
-        private void ShowSkinStatus(string message)
-        {
-            RefreshSkinButtons();
-            RefreshState();
-            importStatus.Text = message;
-            importStatus.Visibility = Visibility.Visible;
-            importStatus.BringIntoView();
-        }
-
-        private void ImportSkin(string path)
-        {
-            if (IsVisible) Activate();
-            owner.ImportSkin(path);
-        }
-
-        private void PickSkin()
-        {
-            var dialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Title = "导入外观",
-                Filter = "豚鼠外观包 (*.wheek)|*.wheek",
-                CheckFileExists = true,
-                Multiselect = false
-            };
-            showingImportDialog = true;
-            try { if (dialog.ShowDialog(this) == true) ImportSkin(dialog.FileName); }
-            finally { showingImportDialog = false; }
         }
 
         private void SetStartupEnabled(bool enabled)
@@ -713,6 +322,7 @@ namespace WheekKeys
             AppUpdater updater = owner.Updater;
             AppUpdater.Release latest = updater.Available;
             installUpdate.Visibility = latest == null ? Visibility.Collapsed : Visibility.Visible;
+            moreTab.Content = latest == null ? "更多" : "更多 · 更新";
             installUpdate.IsEnabled = !updater.Busy;
             installUpdate.ToolTip = latest == null ? null : ("更新到 v" + latest.Version + "\n" + latest.Notes).TrimEnd();
             updateStatus.Text = updater.Status;
@@ -722,14 +332,9 @@ namespace WheekKeys
         private static Border Card(string title, UIElement body)
         {
             StackPanel stack = new StackPanel();
-            stack.Children.Add(new TextBlock
-            {
-                Text = title,
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = Ink,
-                Margin = new Thickness(0, 0, 0, 7)
-            });
+            var heading = Heading(title);
+            heading.Margin = new Thickness(0, 0, 0, 9);
+            stack.Children.Add(heading);
             stack.Children.Add(body);
             return CardFrame(stack);
         }
@@ -742,7 +347,7 @@ namespace WheekKeys
                 BorderBrush = Line,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(11, 9, 11, 9),
+                Padding = new Thickness(13, 12, 13, 12),
                 Child = child
             };
         }
@@ -752,28 +357,15 @@ namespace WheekKeys
             return new Border { Height = 1, Background = Paper2, Margin = new Thickness(0, 5, 0, 5) };
         }
 
-        private static UIElement BuildSwatch(PetSkin skin)
-        {
-            var image = new Image { Source = Portrait(skin), Width = 15, Height = 15, Stretch = Stretch.Uniform };
-            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
-            return image;
-        }
-
         private Grid BuildToggleRow(string label, ToggleButton toggle)
         {
-            return BuildToggleRow(label, null, toggle);
-        }
-
-        private Grid BuildToggleRow(string label, string hint, ToggleButton toggle)
-        {
             AutomationProperties.SetName(toggle, label);
-            Grid row = new Grid { MinHeight = hint == null ? 30 : 36 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            Grid row = new Grid { MinHeight = 34 };
+            row.ColumnDefinitions.Add(new ColumnDefinition());
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            StackPanel text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            text.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ink });
-            if (!string.IsNullOrEmpty(hint))
-                text.Children.Add(new TextBlock { Text = hint, FontSize = 10, Foreground = Muted, Margin = new Thickness(0, 2, 0, 0) });
+            var text = Label(13, Ink);
+            text.Text = label;
+            text.TextWrapping = TextWrapping.Wrap;
             row.Children.Add(text);
             toggle.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(toggle, 1);
@@ -807,40 +399,15 @@ namespace WheekKeys
                 IsMoveToPointEnabled = true,
                 Height = 20,
                 Template = SliderTemplate,
-                FocusVisualStyle = null,
                 Cursor = Cursors.Hand
             };
             AutomationProperties.SetName(slider, label);
             AutomationProperties.SetAutomationId(slider, id);
+            displaySliders.Add(id, slider);
             Action update = delegate { value.Text = Math.Round(slider.Value).ToString("0", CultureInfo.InvariantCulture) + "%"; };
             update();
-            slider.ValueChanged += delegate { update(); change(slider.Value); };
+            slider.ValueChanged += delegate { update(); if (!syncingOwner) { change(slider.Value); RefreshPreview(); } };
             return new StackPanel { Margin = new Thickness(0, 1, 0, 1), Children = { header, slider } };
-        }
-
-        private Grid BuildFooter()
-        {
-            Grid footer = new Grid { Margin = new Thickness(0, 8, 0, 0) };
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            footer.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            Border line = new Border { Height = 1, Background = Line, VerticalAlignment = VerticalAlignment.Top };
-            Grid.SetColumnSpan(line, 2);
-            footer.Children.Add(line);
-            Button feedback = ActionButton("反馈问题", Paper2, owner.OpenFeedback);
-            feedback.Height = 31;
-            feedback.BorderBrush = Brushes.Transparent;
-            feedback.Margin = new Thickness(0, 9, 4, 0);
-            footer.Children.Add(feedback);
-            Button exit = MakeButton(new TextBlock { Text = "退出", FontSize = 11, FontWeight = FontWeights.SemiBold }, CardBg, Danger, double.NaN, 31);
-            AutomationProperties.SetAutomationId(exit, "exit");
-            AutomationProperties.SetName(exit, "退出");
-            exit.BorderBrush = BrushFrom(234, 206, 196);
-            exit.Margin = new Thickness(4, 9, 0, 0);
-            exit.Click += delegate { owner.Close(); };
-            Grid.SetColumn(exit, 1);
-            footer.Children.Add(exit);
-            return footer;
         }
 
         private ToggleButton MakeSwitch(bool isChecked, Action<bool> change)
@@ -851,14 +418,13 @@ namespace WheekKeys
                 Height = 22,
                 Margin = new Thickness(8, 0, 0, 0),
                 IsChecked = isChecked,
-                Background = BrushFrom(215, 208, 195),
+                Background = Line,
                 BorderThickness = new Thickness(0),
                 Template = SwitchTemplate,
-                FocusVisualStyle = null,
                 Cursor = Cursors.Hand
             };
-            toggle.Checked += delegate { change(true); };
-            toggle.Unchecked += delegate { change(false); };
+            toggle.Checked += delegate { if (!syncingOwner) change(true); };
+            toggle.Unchecked += delegate { if (!syncingOwner) change(false); };
             return toggle;
         }
 
@@ -877,21 +443,36 @@ namespace WheekKeys
                 HorizontalContentAlignment = HorizontalAlignment.Center,
                 VerticalContentAlignment = VerticalAlignment.Center,
                 Template = ButtonTemplate,
-                FocusVisualStyle = null,
                 Cursor = Cursors.Hand
             };
             return button;
         }
 
+        internal void RefreshOwnerControls()
+        {
+            syncingOwner = true;
+            try
+            {
+                labelsSwitch.IsChecked = owner.LabelsVisible;
+                passSwitch.IsChecked = owner.MouseClickThrough;
+                displaySliders["pet-size"].Value = owner.SizePercent;
+                displaySliders["pet-opacity"].Value = owner.Opacity * 100;
+            }
+            finally { syncingOwner = false; }
+            RefreshState();
+        }
+
         private void RefreshState()
         {
-            foreach (PetSkin skin in PetSkin.Available)
+            RefreshPreview();
+            foreach (PetSkin skin in PetSkin.All)
             {
                 Button button = skinButtons[skin.Id];
                 bool selected = owner.ActiveSkin.Id == skin.Id;
-                button.Background = selected ? SageSoft : Paper;
-                button.BorderBrush = selected ? Sage : Paper2;
+                button.Background = selected ? SageSoft : CardBg;
+                button.BorderBrush = selected ? Sage : Line;
                 button.BorderThickness = new Thickness(selected ? 1.4 : 1);
+                ((Grid)button.Content).Children[1].Visibility = selected ? Visibility.Visible : Visibility.Hidden;
                 button.ToolTip = selected ? skin.Name + "（当前）" : skin.Name;
             }
             foreach (DeskSkin desk in DeskSkin.All)
@@ -899,8 +480,8 @@ namespace WheekKeys
                 Button button;
                 if (!deskSkinButtons.TryGetValue(desk.Id, out button)) continue;
                 bool selected = owner.ActiveDeskSkin.Id == desk.Id;
-                button.Background = selected ? SageSoft : Paper;
-                button.BorderBrush = selected ? Sage : Paper2;
+                button.Background = selected ? SageSoft : CardBg;
+                button.BorderBrush = selected ? Sage : Line;
                 button.BorderThickness = new Thickness(selected ? 1.4 : 1);
                 button.ToolTip = selected ? desk.Name + "（当前）" : desk.Name;
             }
@@ -909,8 +490,8 @@ namespace WheekKeys
                 Button button;
                 if (!cursorThemeButtons.TryGetValue(theme.Id, out button)) continue;
                 bool selected = owner.ActiveCursorTheme.Id == theme.Id;
-                button.Background = selected ? SageSoft : Paper;
-                button.BorderBrush = selected ? Sage : Paper2;
+                button.Background = selected ? SageSoft : CardBg;
+                button.BorderBrush = selected ? Sage : Line;
                 button.BorderThickness = new Thickness(selected ? 1.4 : 1);
                 button.ToolTip = selected ? theme.Name + "（当前）" : theme.Description;
             }
@@ -951,9 +532,12 @@ namespace WheekKeys
             face.AppendChild(content);
             ControlTemplate template = new ControlTemplate(typeof(ButtonBase)) { VisualTree = face };
             Trigger hover = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hover.Setters.Add(new Setter(UIElement.OpacityProperty, 0.92, "Face"));
+            hover.Setters.Add(new Setter(Border.BorderBrushProperty, Sage, "Face"));
             Trigger pressed = new Trigger { Property = ButtonBase.IsPressedProperty, Value = true };
             pressed.Setters.Add(new Setter(UIElement.OpacityProperty, 0.78, "Face"));
+            Trigger focused = new Trigger { Property = UIElement.IsKeyboardFocusedProperty, Value = true };
+            focused.Setters.Add(new Setter(Border.BorderBrushProperty, Sage, "Face"));
+            template.Triggers.Add(focused);
             template.Triggers.Add(hover);
             template.Triggers.Add(pressed);
             return template;
@@ -987,12 +571,12 @@ namespace WheekKeys
                 "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' " +
                 "xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Slider'>" +
                 "<Grid VerticalAlignment='Center'>" +
-                "<Border Height='6' CornerRadius='3' Background='#F2EBD9' VerticalAlignment='Center'/>" +
+                "<Border Height='6' CornerRadius='3' Background='#DAEEE3' VerticalAlignment='Center'/>" +
                 "<Track x:Name='PART_Track'>" +
                 "<Track.DecreaseRepeatButton>" +
                 "<RepeatButton Command='Slider.DecreaseLarge' Focusable='False'>" +
                 "<RepeatButton.Template><ControlTemplate TargetType='RepeatButton'>" +
-                "<Border Height='6' CornerRadius='3' Background='#7E9469' VerticalAlignment='Center'/>" +
+                "<Border Height='6' CornerRadius='3' Background='#008864' VerticalAlignment='Center'/>" +
                 "</ControlTemplate></RepeatButton.Template></RepeatButton>" +
                 "</Track.DecreaseRepeatButton>" +
                 "<Track.IncreaseRepeatButton>" +
@@ -1004,7 +588,7 @@ namespace WheekKeys
                 "<Track.Thumb>" +
                 "<Thumb Width='16' Height='16' Cursor='Hand'>" +
                 "<Thumb.Template><ControlTemplate TargetType='Thumb'>" +
-                "<Ellipse Fill='#FFFDF8' Stroke='#7E9469' StrokeThickness='2'>" +
+                "<Ellipse Fill='#FFFFFF' Stroke='#008864' StrokeThickness='2'>" +
                 "<Ellipse.Effect><DropShadowEffect BlurRadius='4' ShadowDepth='1' Opacity='0.22'/></Ellipse.Effect>" +
                 "</Ellipse>" +
                 "</ControlTemplate></Thumb.Template></Thumb>" +

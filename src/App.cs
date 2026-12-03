@@ -39,7 +39,6 @@ namespace WheekKeys
                     WindowPlacement.EnablePerMonitorDpi();
                     Application app = new Application();
                     app.ShutdownMode = ShutdownMode.OnMainWindowClose;
-                    WheekPackLoader.LoadInstalled(Path.Combine(PetWindow.DataDirectory, "skins"));
                     app.Run(new PetWindow());
                 }
                 catch (Exception ex)
@@ -112,7 +111,6 @@ namespace WheekKeys
             Grid panel = new Grid { Children = { viewport } };
             overlay = new PetWindowOverlay(panel, scene);
             Content = panel;
-            WheekPackLoader.EnableDrop(this, ImportSkin);
             settingsPath = Path.Combine(DataDirectory, "settings.txt");
             placement = new WindowPlacement(this, delegate { SaveSettings(); }, delegate { InteractLocally(); return true; });
             RestoreSettings();
@@ -259,6 +257,9 @@ namespace WheekKeys
             Point cursor = fromPixels.Transform(new Point(screenPoint.X, screenPoint.Y));
             Point start = fromPixels.Transform(new Point(work.Left, work.Top));
             Point end = fromPixels.Transform(new Point(work.Right, work.Bottom));
+            settingsWindow.MinWidth = Math.Min(320, end.X - start.X);
+            settingsWindow.MinHeight = Math.Min(300, end.Y - start.Y);
+            settingsWindow.Width = Math.Min(settingsWindow.Width, end.X - start.X);
             settingsWindow.Height = Math.Min(settingsWindow.Height, end.Y - start.Y);
             double left = cursor.X + 10;
             double top = cursor.Y + 10;
@@ -329,43 +330,6 @@ namespace WheekKeys
             if (!peers.TrySendInteraction(peerId, kind, clock.Elapsed.TotalSeconds)) return false;
             friends.ShowInteraction(peerId, kind);
             return true;
-        }
-
-        internal void ImportSkin(string path)
-        {
-            string message;
-            try
-            {
-                PetSkin skin = WheekPackLoader.Install(path, Path.Combine(Path.GetDirectoryName(settingsPath), "skins"));
-                scene.InvalidateSkinCache(skin.Id);
-                SetSkin(skin);
-                message = "已导入 " + skin.Name;
-            }
-            catch (Exception e)
-            {
-                if (!WheekPackLoader.IsPackError(e)) throw;
-                message = "导入失败，请确认是像素外观包，并检查文件权限。";
-            }
-            if (settingsWindow != null) settingsWindow.SkinImported(message);
-            if (settingsWindow == null || !settingsWindow.IsActive) overlay.Show(message);
-        }
-
-        internal string UninstallSkin(PetSkin skin)
-        {
-            try
-            {
-                bool selected = scene.Skin.Id == skin.Id;
-                if (!WheekPackLoader.Uninstall(skin.Id, Path.Combine(DataDirectory, "skins"))) return "未找到已安装的自定义外观。";
-                if (selected) SetSkin(PetSkin.All[0]);
-                else RefreshTrayMenu();
-                scene.InvalidateSkinCache(skin.Id);
-                return "已删除 " + skin.Name;
-            }
-            catch (Exception e)
-            {
-                if (!WheekPackLoader.IsPackError(e)) throw;
-                return "删除失败，请检查外观包的文件权限。";
-            }
         }
 
         internal void InteractLocally()
@@ -498,6 +462,7 @@ namespace WheekKeys
         private void SetWidth(double width)
         {
             ApplySize(width);
+            if (settingsWindow != null && !settingsWindow.IsActive) settingsWindow.RefreshOwnerControls();
             settingsDirty = true;
         }
 
@@ -538,7 +503,7 @@ namespace WheekKeys
             menu.Items.Add("桌宠设置…", null, delegate { OpenSettingsAtCursor(); });
             menu.Items.Add(new Forms.ToolStripSeparator());
             Forms.ToolStripMenuItem skins = new Forms.ToolStripMenuItem("切换外观");
-            foreach (PetSkin skin in PetSkin.Available)
+            foreach (PetSkin skin in PetSkin.All)
             {
                 PetSkin currentSkin = skin;
                 var group = skins.DropDownItems[skin.Group] as Forms.ToolStripMenuItem;
@@ -586,6 +551,7 @@ namespace WheekKeys
             Forms.ContextMenuStrip old = tray.ContextMenuStrip;
             tray.ContextMenuStrip = BuildTrayMenu();
             if (old != null) old.Dispose();
+            if (settingsWindow != null && !settingsWindow.IsActive) settingsWindow.RefreshOwnerControls();
         }
 
         private void PlaceAtDefaultPosition()

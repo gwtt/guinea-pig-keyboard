@@ -16,7 +16,7 @@ namespace WheekKeys
 {
     internal sealed partial class PetSettings
     {
-        private static readonly Brush OnlineInk = BrushFrom(77, 100, 64);
+        private static readonly Brush OnlineInk = BrushFrom(0, 107, 80);
         private readonly Dictionary<string, PartnerRow> partnerRows = new Dictionary<string, PartnerRow>();
         private readonly StackPanel roster = new StackPanel();
         private readonly TextBlock connection = Label(11, Muted);
@@ -40,6 +40,10 @@ namespace WheekKeys
         private readonly StackPanel publicRooms = new StackPanel();
         private readonly TextBlock discoveryStatus = Label(11, Muted);
         private readonly DockPanel roomHeading = new DockPanel();
+        private readonly Grid lobbyColumns = new Grid();
+        private Border selfCard;
+        private Grid shareRow;
+        private Button retryDirectory;
         private RoomDirectory roomDirectory;
         private RoomDirectory.Entry[] publicEntries = new RoomDirectory.Entry[0];
         private double nextDirectoryRefresh;
@@ -64,7 +68,7 @@ namespace WheekKeys
             });
             DockPanel.SetDock(leave, Dock.Right);
             roomHeading.Children.Add(leave);
-            roomHeading.Children.Add(new TextBlock { Text = "好友房间", FontSize = 15, FontWeight = FontWeights.Bold,
+            roomHeading.Children.Add(new TextBlock { Text = "我的房间", FontSize = 17, FontWeight = FontWeights.Bold,
                 Foreground = Ink, VerticalAlignment = VerticalAlignment.Center });
             controls.Children.Add(roomHeading);
             StackPanel state = new StackPanel { Orientation = Orientation.Horizontal };
@@ -72,20 +76,24 @@ namespace WheekKeys
             state.Children.Add(connection);
             controls.Children.Add(state);
 
-            lobby.Children.Add(new TextBlock { Text = "公开房间", FontSize = 15, FontWeight = FontWeights.Bold, Foreground = Ink });
-            discoveryStatus.HorizontalAlignment = HorizontalAlignment.Center;
+            var lobbyTitle = Heading("房间大厅");
+            lobbyTitle.Margin = new Thickness(0, 0, 0, 11);
+            lobby.Children.Add(lobbyTitle);
+            lobby.Children.Add(lobbyColumns);
             discoveryStatus.TextWrapping = TextWrapping.Wrap;
-            Grid listing = new Grid { MinHeight = 44, Children = {
-                new ScrollViewer { Content = publicRooms, MaxHeight = 84, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                    HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled }, discoveryStatus } };
-            lobby.Children.Add(new Border { Background = Paper2, CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(8, 3, 8, 3), Margin = new Thickness(0, 4, 0, 0), Child = listing });
-            DockPanel join = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            retryDirectory = ActionButton("重试", Paper2, delegate { StopRoomDiscovery(); RefreshRoomDiscovery(); });
+            retryDirectory.HorizontalAlignment = HorizontalAlignment.Left;
+            retryDirectory.Margin = new Thickness(0, 6, 0, 0);
+            var listing = new StackPanel { MinHeight = 68, Children = { discoveryStatus, retryDirectory, publicRooms } };
+            lobbyColumns.Children.Add(Card("公开房间", listing));
+            var roomActions = new StackPanel();
+            lobbyColumns.Children.Add(roomActions);
+            DockPanel join = new DockPanel();
             Button joinButton = ActionButton("凭码加入", Paper2, JoinTypedRoom);
             joinButton.Margin = new Thickness(5, 0, 0, 0);
             DockPanel.SetDock(joinButton, Dock.Right);
             join.Children.Add(joinButton);
-            roomInput.Height = 27;
+            roomInput.Height = 31;
             roomInput.MaxLength = 64;
             roomInput.Background = Brushes.Transparent;
             roomInput.BorderThickness = new Thickness(0);
@@ -107,12 +115,17 @@ namespace WheekKeys
                 if (e.Key == Key.Enter) { JoinTypedRoom(); e.Handled = true; }
             };
             join.Children.Add(new Border { Child = field, BorderBrush = Line, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 0, 3, 0), Background = Brushes.WhiteSmoke });
-            lobby.Children.Add(join);
-            UniformGrid choices = new UniformGrid { Columns = 2, Margin = new Thickness(0, 8, 0, 4) };
-            choices.Children.Add(RoomChoice("创建私密房间", "仅凭房间码加入", false));
-            choices.Children.Add(RoomChoice("创建公开房间", "所有人都能发现", true));
-            lobby.Children.Add(choices);
+                CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 0, 3, 0), Background = CardBg });
+            roomActions.Children.Add(Card("凭码加入房间", join));
+            foreach (bool publicRoom in new[] { false, true })
+            {
+                bool isPublic = publicRoom;
+                Button button = ActionButton(isPublic ? "创建公开房间" : "创建私密房间", isPublic ? SageSoft : CardBg,
+                    delegate { EnterRoom(RoomTransport.CreateCode(), true, isPublic, null); });
+                button.Margin = new Thickness(0, 8, 0, 0);
+                button.Height = 38;
+                roomActions.Children.Add(button);
+            }
             controls.Children.Add(lobby);
             invitation.Margin = new Thickness(0, 8, 0, 1);
             copy = ActionButton("复制房间码", Paper2, CopyCode);
@@ -139,16 +152,13 @@ namespace WheekKeys
                 notice.Text = formMessage;
                 notice.Visibility = string.IsNullOrEmpty(formMessage) ? Visibility.Collapsed : Visibility.Visible;
             });
-            controls.Children.Add(BuildToggleRow("同步按键和鼠标动作", shareSwitch));
-            TextBlock privacyHint = Label(10, Muted);
-            privacyHint.Text = "开启后，游戏和其他应用里的按键与鼠标点击也会同步给房间里的好友。";
-            privacyHint.TextWrapping = TextWrapping.Wrap;
-            privacyHint.Margin = new Thickness(1, 2, 1, 0);
-            controls.Children.Add(privacyHint);
+            shareRow = BuildToggleRow("向房间分享各应用的按键和鼠标点击", shareSwitch);
+            controls.Children.Add(shareRow);
 
             StackPanel content = new StackPanel();
             content.Children.Add(controls);
-            content.Children.Add(SelfCard());
+            selfCard = SelfCard();
+            content.Children.Add(selfCard);
             rosterHeader.Margin = new Thickness(3, 13, 3, 5);
             rosterTitle.FontWeight = FontWeights.SemiBold;
             rosterHeader.Children.Add(rosterTitle);
@@ -170,26 +180,11 @@ namespace WheekKeys
             return page;
         }
 
-        private Button RoomChoice(string title, string description, bool isPublic)
-        {
-            TextBlock name = Label(12, Ink);
-            name.Text = title;
-            name.FontWeight = FontWeights.SemiBold;
-            TextBlock hint = Label(10.5, Muted);
-            hint.Text = description;
-            StackPanel text = new StackPanel { Children = { name, hint } };
-            Button choice = MakeButton(text, isPublic ? SageSoft : Paper2, Ink, double.NaN, 45);
-            choice.Margin = isPublic ? new Thickness(3, 0, 0, 0) : new Thickness(0, 0, 3, 0);
-            AutomationProperties.SetName(choice, title);
-            choice.Click += delegate { EnterRoom(RoomTransport.CreateCode(), true, isPublic, null); };
-            return choice;
-        }
-
         private Button ActionButton(string title, Brush background, Action action)
         {
-            TextBlock label = Label(11, Ink);
+            TextBlock label = Label(12, Ink);
             label.Text = title;
-            Button button = MakeButton(label, background, Ink, double.NaN, 27);
+            Button button = MakeButton(label, background, Ink, double.NaN, 31);
             AutomationProperties.SetName(button, title);
             button.Click += delegate { action(); };
             return button;
@@ -240,7 +235,9 @@ namespace WheekKeys
                 a.Code == b.Code && a.Host == b.Host && a.Name == b.Name && a.Count == b.Count).All(same => same))
                 ShowPublicRooms(entries);
             discoveryStatus.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-            discoveryStatus.Text = roomDirectory.Connected ? "暂时没有公开房间" : roomDirectory.Status;
+            string status = roomDirectory.Status;
+            discoveryStatus.Text = roomDirectory.Connected ? "暂无公开房间" : (status == "连接中" ? "正在查找公开房间…" : status);
+            retryDirectory.Visibility = entries.Length == 0 && !roomDirectory.Connected && status != "连接中" ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void ShowPublicRooms(RoomDirectory.Entry[] entries)
@@ -336,7 +333,7 @@ namespace WheekKeys
         private void BeginRename()
         {
             nameInput.Text = owner.Nickname;
-            nameHint.Text = "最多 16 个字符，留空恢复毛色名。";
+            nameHint.Text = "";
             nameHint.Foreground = OnlineInk;
             nameEditor.Visibility = Visibility.Visible;
             nameInput.Focus();
@@ -378,6 +375,7 @@ namespace WheekKeys
             if (networkPage == null || networkPage.Visibility != Visibility.Visible) return;
             LocalPeers network = owner.Network;
             bool inRoom = network.Enabled;
+            selfCard.Visibility = shareRow.Visibility = inRoom ? Visibility.Visible : Visibility.Collapsed;
             lobby.Visibility = inRoom ? Visibility.Collapsed : Visibility.Visible;
             roomHeading.Visibility = inRoom ? Visibility.Visible : Visibility.Collapsed;
             if (!inRoom) RefreshRoomDiscovery();
@@ -407,7 +405,7 @@ namespace WheekKeys
                 rosterHeader.Children[i].Visibility = count == 0 ? Visibility.Hidden : Visibility.Visible;
             emptyHint.Visibility = network.RoomConnected && count == 0
                 ? Visibility.Visible : Visibility.Collapsed;
-            emptyHint.Text = network.RoomPublic ? "其他人可以从公开房间列表加入。" : "把房间码发给朋友，邀请对方加入。";
+            emptyHint.Text = "暂无其他成员";
             foreach (string id in partnerRows.Keys.Where(id => !network.Members.ContainsKey(id)).ToArray())
             {
                 roster.Children.Remove(partnerRows[id]);

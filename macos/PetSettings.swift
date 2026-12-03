@@ -91,11 +91,8 @@ final class PetUpdateChecker {
     }
 }
 
-final class PetSettingsViewController: NSViewController {
-    var onDropPack: ((URL) -> Void)?
+final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     var onSelectSkin: ((String) -> Void)?
-    var onInstallSkin: (() -> Void)?
-    var onDeleteSkin: (() -> Void)?
     var onOpacityChange: ((Double) -> Void)?
     var onDeskSkinChange: ((String) -> Void)?
     var onAccessoriesChange: ((PetAccessories) -> Void)?
@@ -124,8 +121,7 @@ final class PetSettingsViewController: NSViewController {
     private let sunglasses = NSButton(checkboxWithTitle: "墨镜", target: nil, action: nil)
     private let headphones = NSButton(checkboxWithTitle: "耳机", target: nil, action: nil)
     private var activeCursorID = "system"
-    private let cursorStatusLabel = NSTextField(wrappingLabelWithString: "仅修改当前用户指针，随时可切回「系统默认」")
-    private lazy var removeSkinButton = controlButton("删除当前外观", action: #selector(deleteSkin))
+    private let cursorStatusLabel = NSTextField(wrappingLabelWithString: "")
     private let skinCategory = NSSegmentedControl(labels: ["短毛", "长毛", "趴趴猪"], trackingMode: .selectOne, target: nil, action: nil)
     private let skinContainer = FlippedView()
     private let opacitySlider = NSSlider(value: 1, minValue: 0, maxValue: 1, target: nil, action: nil)
@@ -139,12 +135,19 @@ final class PetSettingsViewController: NSViewController {
     private let loginMessage = NSTextField(labelWithString: "")
     private let signInput = NSTextField()
     private let signHint = NSTextField(labelWithString: "")
-    private let signInstructions = "最多 24 个字符，同房间好友可见。留空保存可收起。"
+    private let saveSignButton = NSButton(title: "保存牌子", target: nil, action: nil)
+    private var savedSign = ""
+    private var validSignDraft = ""
+    private let preview = PetView(frame: .zero)
+    private let desktopPreview = PetView(frame: .zero)
+    private let previewName = PeerRow(frame: .zero)
+    private let restoreButton = NSButton(title: "恢复显示", target: nil, action: nil)
+    private let appearanceTabs = NSSegmentedControl(labels: ["毛色", "饰品", "键鼠", "指针", "告示牌"], trackingMode: .selectOne, target: nil, action: nil)
+    private var appearanceCards: [NSView] = []
     private var loginRegistered = false
 
-    private let shareSwitch = NSButton(checkboxWithTitle: "同步按键和鼠标动作", target: nil, action: nil)
-    private let privacyHint = NSTextField(wrappingLabelWithString: "开启后，游戏和其他应用里的按键与鼠标点击也会同步给房间里的好友。")
-    private let tabs = NSSegmentedControl(labels: ["外观", "设置", "联机", "关于"], trackingMode: .selectOne, target: nil, action: nil)
+    private let shareSwitch = NSButton(checkboxWithTitle: "向房间分享各应用的按键和鼠标点击", target: nil, action: nil)
+    private let tabs = NSSegmentedControl(labels: ["装扮", "桌面", "房间", "更多"], trackingMode: .selectOne, target: nil, action: nil)
     private let appearancePage = NSView()
     private let settingsPage = NSView()
     private let roomPage = NSView()
@@ -157,12 +160,12 @@ final class PetSettingsViewController: NSViewController {
     private let roomCodeLabel = NSTextField(labelWithString: "")
     private let copyRoom = NSButton(title: "复制", target: nil, action: nil)
     private let exitRoom = NSButton(title: "退出房间", target: nil, action: nil)
-    private let roomHint = NSTextField(labelWithString: "")
     private let publicScroll = NSScrollView()
     private let publicDocument = FlippedView()
     private let directoryStatus = NSTextField(labelWithString: "正在连接…")
+    private let retryDirectory = NSButton(title: "重试", target: nil, action: nil)
+    private var escapeMonitor: Any?
     private var shareTop: NSLayoutConstraint?
-    private var privacyTop: NSLayoutConstraint?
     private var directory: RoomDirectory?
     private var publicEntries: [RoomDirectory.Entry] = []
     private let networkState = NSTextField(labelWithString: "")
@@ -176,21 +179,26 @@ final class PetSettingsViewController: NSViewController {
     private var compactConstraints: [(NSLayoutConstraint, CGFloat)] = []
     private var networkError = ""
 
-    private let paper = NSColor(calibratedRed: 250 / 255, green: 246 / 255, blue: 235 / 255, alpha: 1)
-    private let darkBrown = NSColor(calibratedRed: 77 / 255, green: 54 / 255, blue: 39 / 255, alpha: 1)
-    private let mutedBrown = NSColor(calibratedRed: 143 / 255, green: 119 / 255, blue: 94 / 255, alpha: 1)
-    private let sage = NSColor(calibratedRed: 224 / 255, green: 235 / 255, blue: 216 / 255, alpha: 1)
+    private let paper = NSColor(calibratedRed: 1, green: 254 / 255, blue: 249 / 255, alpha: 1)
+    private let darkBrown = NSColor(calibratedRed: 24 / 255, green: 62 / 255, blue: 54 / 255, alpha: 1)
+    private let mutedBrown = NSColor(calibratedRed: 79 / 255, green: 104 / 255, blue: 95 / 255, alpha: 1)
+    private let sage = NSColor(calibratedRed: 215 / 255, green: 250 / 255, blue: 233 / 255, alpha: 1)
 
     override func loadView() {
-        let root = SettingsCardView(frame: NSRect(x: 0, y: 0, width: 316, height: 508))
+        let available = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame.size ?? NSSize(width: 700, height: 600)
+        let wide = available.width >= 680
+        let panelWidth: CGFloat = wide ? min(700, available.width - 24) : 316
+        let panelHeight: CGFloat = min(600, max(360, available.height - 24))
+        let pageWidth: CGFloat = wide ? panelWidth - 36 : 280
+        let pageHeight: CGFloat = wide ? 430 : 545
+        let root = SettingsCardView(frame: NSRect(x: 0, y: 0, width: panelWidth, height: panelHeight))
         root.appearance = NSAppearance(named: .aqua)
         root.wantsLayer = true
         root.layer?.backgroundColor = paper.cgColor
         root.layer?.cornerRadius = 18
         root.layer?.borderWidth = 1
-        root.layer?.borderColor = NSColor(calibratedRed: 225 / 255, green: 214 / 255, blue: 194 / 255, alpha: 1).cgColor
-        root.closeAction = { [weak self] in self?.onClose?() }
-        root.dropAction = { [weak self] in self?.onDropPack?($0) }
+        root.layer?.borderColor = NSColor(calibratedRed: 191 / 255, green: 220 / 255, blue: 204 / 255, alpha: 1).cgColor
+        root.closeAction = { [weak self] in self?.cancelDraftOrClose() }
         view = root
 
         let avatar = NSImageView()
@@ -206,12 +214,12 @@ final class PetSettingsViewController: NSViewController {
         let title = NSTextField(labelWithString: "豚鼠键盘")
         title.font = .systemFont(ofSize: 17, weight: .bold)
         title.textColor = darkBrown
-        add(title, x: 70, top: 12, width: 90, height: 24, to: root)
+        add(title, x: 70, top: 23, width: 90, height: 24, to: root)
 
         let version = NSTextField(labelWithString: "v" + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "未知"))
         version.font = .systemFont(ofSize: 11)
         version.textColor = mutedBrown
-        add(version, x: 70, top: 37, width: 180, height: 18, to: root)
+        add(version, x: 12, top: 12, width: 256, height: 18, to: groupPage)
         updateButton.target = self
         updateButton.action = #selector(downloadUpdate)
         updateButton.isBordered = false
@@ -219,7 +227,7 @@ final class PetSettingsViewController: NSViewController {
         updateButton.contentTintColor = darkBrown
         updateButton.toolTip = "在浏览器下载 macOS 版本，需手动安装"
         updateButton.isHidden = true
-        add(updateButton, x: 166, top: 12, width: 106, height: 24, to: root)
+        add(updateButton, x: 12, top: 265, width: 256, height: 28, to: groupPage)
 
         let closeButton = NSButton(title: "×", target: self, action: #selector(closePanel))
         closeButton.isBordered = false
@@ -230,34 +238,31 @@ final class PetSettingsViewController: NSViewController {
         tabs.target = self
         tabs.action = #selector(changeTab)
         tabs.selectedSegment = 0
-        add(tabs, x: 18, top: 68, width: 280, height: 27, to: root)
-        add(appearancePage, x: 18, top: 100, width: 280, height: 352, to: root)
-        add(settingsPage, x: 18, top: 100, width: 280, height: 352, to: root)
+        add(tabs, x: wide ? 200 : 18, top: wide ? 22 : 68, width: 280, height: 27, to: root)
+        let pageScroll = NSScrollView()
+        pageScroll.drawsBackground = false
+        pageScroll.hasVerticalScroller = true
+        pageScroll.autohidesScrollers = true
+        let document = FlippedView(frame: NSRect(x: 0, y: 0, width: panelWidth - 36, height: pageHeight))
+        pageScroll.documentView = document
+        add(pageScroll, x: 18, top: wide ? 76 : 100, width: panelWidth - 36,
+            height: panelHeight - (wide ? 92 : 116), to: root)
+        add(appearancePage, x: 0, top: 0, width: pageWidth, height: pageHeight, to: document)
+        add(settingsPage, x: 0, top: 0, width: pageWidth, height: pageHeight, to: document)
         settingsPage.isHidden = true
-        add(roomPage, x: 0, top: 100, width: 316, height: 352, to: root)
+        add(roomPage, x: wide ? (pageWidth - 316) / 2 : -18, top: 0, width: 316, height: pageHeight, to: document)
         roomPage.isHidden = true
-        add(groupPage, x: 18, top: 100, width: 280, height: 352, to: root)
+        add(groupPage, x: wide ? (pageWidth - 280) / 2 : 0, top: 0, width: 280, height: pageHeight, to: document)
         groupPage.isHidden = true
 
-        let afdianCard = NSView()
-        afdianCard.wantsLayer = true
-        afdianCard.layer?.backgroundColor = NSColor(calibratedRed: 247 / 255, green: 241 / 255, blue: 222 / 255, alpha: 1).cgColor
-        afdianCard.layer?.cornerRadius = 12
-        afdianCard.layer?.borderWidth = 1.2
-        afdianCard.layer?.borderColor = NSColor(calibratedRed: 217 / 255, green: 195 / 255, blue: 140 / 255, alpha: 1).cgColor
-        add(afdianCard, x: 0, top: 6, width: 280, height: 88, to: groupPage)
-        let afdianTitle = NSTextField(labelWithString: "♥ 爱发电支持豚鼠")
-        afdianTitle.font = .systemFont(ofSize: 13.5, weight: .bold)
-        afdianTitle.textColor = darkBrown
-        add(afdianTitle, x: 12, top: 12, width: 256, height: 20, to: afdianCard)
-        let support = NSButton(title: "前往爱发电支持 →", target: self, action: #selector(openSupport))
+        let support = NSButton(title: "爱发电支持", target: self, action: #selector(openSupport))
         support.isBordered = false
         support.wantsLayer = true
-        support.layer?.backgroundColor = NSColor(calibratedRed: 126 / 255, green: 148 / 255, blue: 105 / 255, alpha: 1).cgColor
+        support.layer?.backgroundColor = NSColor(calibratedRed: 0, green: 107 / 255, blue: 80 / 255, alpha: 1).cgColor
         support.layer?.cornerRadius = 8
         support.font = .systemFont(ofSize: 12, weight: .semibold)
         support.contentTintColor = .white
-        add(support, x: 12, top: 42, width: 256, height: 32, to: afdianCard)
+        add(support, x: 0, top: 46, width: 280, height: 36, to: groupPage)
 
         let qqCard = cardView()
         add(qqCard, x: 0, top: 106, width: 280, height: 152, to: groupPage)
@@ -265,10 +270,6 @@ final class PetSettingsViewController: NSViewController {
         qqTitle.font = .systemFont(ofSize: 13, weight: .semibold)
         qqTitle.textColor = darkBrown
         add(qqTitle, x: 14, top: 44, width: 120, height: 20, to: qqCard)
-        let groupHint = NSTextField(wrappingLabelWithString: "用手机 QQ 扫描右侧二维码加入")
-        groupHint.font = .systemFont(ofSize: 10.5)
-        groupHint.textColor = mutedBrown
-        add(groupHint, x: 14, top: 68, width: 120, height: 36, to: qqCard)
         let groupCode = NSImageView()
         if let url = Bundle.main.url(forResource: "qq-group", withExtension: "png") {
             groupCode.image = NSImage(contentsOf: url)
@@ -280,18 +281,33 @@ final class PetSettingsViewController: NSViewController {
         groupCode.layer?.masksToBounds = true
         add(groupCode, x: 142, top: 14, width: 124, height: 124, to: qqCard)
 
+        let previewWidth: CGFloat = wide ? 300 : 280
+        let previewHeight: CGFloat = wide ? 210 : 145
+        let optionsX: CGFloat = wide ? pageWidth - 280 : 0
+        let optionsTop: CGFloat = wide ? 0 : 255
+        let previewBackground = previewBackdrop()
+        add(previewBackground, x: 0, top: 0, width: previewWidth, height: previewHeight, to: appearancePage)
+        preview.sleepDelay = nil
+        add(preview, x: 0, top: 0, width: previewWidth, height: previewHeight, to: appearancePage)
+        add(previewName, x: 0, top: previewHeight + 6, width: previewWidth, height: 56, to: appearancePage)
+        previewName.canRename = true
+        previewName.onSaveNickname = { [weak self] value in self?.onSaveNickname?(value) ?? false }
+        let tryKey = controlButton("试敲键盘", action: #selector(tryPreviewKey))
+        add(tryKey, x: 0, top: previewHeight + 68, width: 120, height: 28, to: appearancePage)
+        appearanceTabs.target = self; appearanceTabs.action = #selector(changeAppearanceTab); appearanceTabs.selectedSegment = 0
+        add(appearanceTabs, x: optionsX, top: optionsTop, width: 280, height: 25, to: appearancePage)
         let appearanceScroll = NSScrollView()
         appearanceScroll.drawsBackground = false
         appearanceScroll.hasVerticalScroller = true
         appearanceScroll.autohidesScrollers = true
         let deskCardHeight = 48 + CGFloat((PetView.deskSkins.count + 1) / 2) * 36
-        let accessoriesTop: CGFloat = 256
-        let deskTop = accessoriesTop + 70 + 8
-        let cursorTop = deskTop + deskCardHeight + 8
+        let accessoriesTop: CGFloat = 4
+        let deskTop: CGFloat = 4
+        let cursorTop: CGFloat = 4
         let cursorCardHeight = 70 + CGFloat((CursorTheme.all.count + 1) / 2) * 34
-        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: cursorTop + cursorCardHeight + 4))
+        let appearanceDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: max(248, cursorCardHeight + 8)))
         appearanceScroll.documentView = appearanceDocument
-        add(appearanceScroll, x: 0, top: 0, width: 280, height: 352, to: appearancePage)
+        add(appearanceScroll, x: optionsX, top: optionsTop + 31, width: 280, height: 252, to: appearancePage)
 
         let skinCard = cardView()
         add(skinCard, x: 0, top: 4, width: 280, height: 244, to: appearanceDocument)
@@ -357,18 +373,27 @@ final class PetSettingsViewController: NSViewController {
             add(button, x: 12 + CGFloat(col) * 130, top: 36 + CGFloat(row) * 34, width: 126, height: 30, to: cursorCard)
             cursorButtons[theme.id] = button
         }
+        appearanceCards = [skinCard, accessoriesCard, deskCard, cursorCard]
+        changeAppearanceTab()
         cursorStatusLabel.font = .systemFont(ofSize: 10)
         cursorStatusLabel.textColor = mutedBrown
+        cursorStatusLabel.stringValue = ""
         add(cursorStatusLabel, x: 12, top: cursorCardHeight - 30, width: 256, height: 22, to: cursorCard)
         refreshCursorSelection()
 
+        let desktopBackground = previewBackdrop()
+        add(desktopBackground, x: 0, top: 0, width: previewWidth, height: previewHeight, to: settingsPage)
+        desktopPreview.sleepDelay = nil
+        add(desktopPreview, x: 0, top: 0, width: previewWidth, height: previewHeight, to: settingsPage)
+        restoreButton.target = self; restoreButton.action = #selector(restoreDisplay); restoreButton.isHidden = true
+        add(restoreButton, x: (previewWidth - 100) / 2, top: previewHeight - 42, width: 100, height: 28, to: settingsPage)
         let settingsScroll = NSScrollView()
         settingsScroll.drawsBackground = false
         settingsScroll.hasVerticalScroller = true
         settingsScroll.autohidesScrollers = true
-        let settingsDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 406))
+        let settingsDocument = FlippedView(frame: NSRect(x: 0, y: 0, width: 280, height: 310))
         settingsScroll.documentView = settingsDocument
-        add(settingsScroll, x: 0, top: 0, width: 280, height: 352, to: settingsPage)
+        add(settingsScroll, x: optionsX, top: wide ? 0 : previewHeight + 12, width: 280, height: 310, to: settingsPage)
 
         let displayCard = cardView()
         add(displayCard, x: 0, top: 4, width: 280, height: 132, to: settingsDocument)
@@ -391,23 +416,28 @@ final class PetSettingsViewController: NSViewController {
         add(opacitySlider, x: 12, top: 102, width: 256, height: 20, to: displayCard)
 
         let signCard = cardView()
-        add(signCard, x: 0, top: 144, width: 280, height: 90, to: settingsDocument)
-        add(sectionLabel("霓虹牌"), x: 12, top: 8, width: 120, height: 18, to: signCard)
-        signInput.setAccessibilityLabel("霓虹牌文字")
+        add(signCard, x: 0, top: 4, width: 280, height: 130, to: appearanceDocument)
+        appearanceCards.append(signCard)
+        changeAppearanceTab()
+        add(sectionLabel("告示牌"), x: 12, top: 8, width: 120, height: 18, to: signCard)
+        signInput.setAccessibilityLabel("告示牌文字")
         signInput.cell?.usesSingleLineMode = true
+        signInput.delegate = self
         signInput.target = self
         signInput.action = #selector(saveSign)
-        add(signInput, x: 12, top: 32, width: 193, height: 24, to: signCard)
-        let save = controlButton("保存", action: #selector(saveSign))
-        save.font = .systemFont(ofSize: 12, weight: .medium)
-        add(save, x: 211, top: 30, width: 57, height: 28, to: signCard)
+        add(signInput, x: 12, top: 32, width: 256, height: 24, to: signCard)
+        let clearSign = NSButton(title: "清空", target: self, action: #selector(clearSignDraft))
+        add(clearSign, x: 12, top: 88, width: 70, height: 28, to: signCard)
+        saveSignButton.target = self; saveSignButton.action = #selector(saveSign)
+        saveSignButton.font = .systemFont(ofSize: 12, weight: .medium)
+        add(saveSignButton, x: 88, top: 88, width: 180, height: 28, to: signCard)
         signHint.font = .systemFont(ofSize: 10)
         signHint.textColor = mutedBrown
-        signHint.stringValue = signInstructions
+        signHint.stringValue = "0 / 24"
         add(signHint, x: 12, top: 62, width: 256, height: 18, to: signCard)
 
         let behaviorCard = cardView()
-        add(behaviorCard, x: 0, top: 242, width: 280, height: 160, to: settingsDocument)
+        add(behaviorCard, x: 0, top: 144, width: 280, height: 160, to: settingsDocument)
         let behaviorLabel = sectionLabel("交互与系统")
         behaviorLabel.textColor = darkBrown
         add(behaviorLabel, x: 12, top: 10, width: 120, height: 18, to: behaviorCard)
@@ -438,7 +468,7 @@ final class PetSettingsViewController: NSViewController {
         add(lobbyTitle, x: 0, top: 0, width: 280, height: 22, to: lobby)
         let listBackground = NSView()
         listBackground.wantsLayer = true
-        listBackground.layer?.backgroundColor = NSColor(calibratedRed: 0.95, green: 0.93, blue: 0.88, alpha: 1).cgColor
+        listBackground.layer?.backgroundColor = NSColor(calibratedRed: 0.93, green: 0.98, blue: 0.95, alpha: 1).cgColor
         listBackground.layer?.cornerRadius = 8
         add(listBackground, x: 0, top: 26, width: 280, height: 68, to: lobby)
         publicScroll.hasVerticalScroller = true
@@ -449,7 +479,10 @@ final class PetSettingsViewController: NSViewController {
         directoryStatus.font = .systemFont(ofSize: 11)
         directoryStatus.textColor = mutedBrown
         directoryStatus.alignment = .center
-        add(directoryStatus, x: 5, top: 24, width: 270, height: 18, to: listBackground)
+        add(directoryStatus, x: 5, top: 24, width: 200, height: 18, to: listBackground)
+        retryDirectory.target = self; retryDirectory.action = #selector(retryPublicDirectory)
+        retryDirectory.isHidden = true
+        add(retryDirectory, x: 208, top: 20, width: 62, height: 26, to: listBackground)
         joinCode.placeholderString = "粘贴朋友的房间码"
         joinCode.target = self
         joinCode.action = #selector(joinRoomAction)
@@ -457,8 +490,8 @@ final class PetSettingsViewController: NSViewController {
         joinRoom.target = self
         joinRoom.action = #selector(joinRoomAction)
         add(joinRoom, x: 204, top: 100, width: 76, height: 26, to: lobby)
-        let privateRoom = roomChoice("创建私密房间", hint: "仅凭房间码加入", publicRoom: false)
-        let publicRoom = roomChoice("创建公开房间", hint: "所有人都能发现", publicRoom: true)
+        let privateRoom = roomChoice("创建私密房间", publicRoom: false)
+        let publicRoom = roomChoice("创建公开房间", publicRoom: true)
         add(privateRoom, x: 0, top: 147, width: 136, height: 45, to: lobby)
         add(publicRoom, x: 144, top: 147, width: 136, height: 45, to: lobby)
         roomCodeLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
@@ -469,25 +502,18 @@ final class PetSettingsViewController: NSViewController {
         exitRoom.target = self
         exitRoom.action = #selector(exitRoomAction)
         add(exitRoom, x: 232, top: 10, width: 66, height: 26, to: roomPage)
-        roomHint.font = .systemFont(ofSize: 10)
-        roomHint.textColor = mutedBrown
-        add(roomHint, x: 18, top: 43, width: 280, height: 18, to: roomPage)
         networkState.font = .systemFont(ofSize: 11, weight: .semibold)
         networkState.alignment = .left
         add(networkState, x: 18, top: 65, width: 280, height: 22, to: roomPage)
         shareSwitch.target = self
         shareSwitch.action = #selector(toggleShareActivity(_:))
-        shareSwitch.font = .systemFont(ofSize: 12)
+        shareSwitch.font = .systemFont(ofSize: 10.5)
         add(shareSwitch, x: 18, top: 204, width: 280, height: 22, to: roomPage)
         shareTop = roomPage.constraints.first { ($0.firstItem as? NSView) === shareSwitch && $0.firstAttribute == .top }
-        privacyHint.font = .systemFont(ofSize: 9.5)
-        privacyHint.textColor = mutedBrown
-        add(privacyHint, x: 18, top: 226, width: 280, height: 38, to: roomPage)
-        privacyTop = roomPage.constraints.first { ($0.firstItem as? NSView) === privacyHint && $0.firstAttribute == .top }
         networkMessage.font = .systemFont(ofSize: 11)
         networkMessage.textColor = NSColor(calibratedRed: 0.65, green: 0.30, blue: 0.22, alpha: 1)
         networkMessage.lineBreakMode = .byTruncatingTail
-        add(networkMessage, x: 18, top: 133, width: 280, height: 18, to: roomPage)
+        add(networkMessage, x: 18, top: 210, width: 280, height: 18, to: roomPage)
         let mine = sectionLabel("本机")
         add(mine, x: 18, top: 133, width: 200, height: 18, to: roomPage)
         add(localRow, x: 18, top: 153, width: 280, height: 56, to: roomPage)
@@ -512,37 +538,113 @@ final class PetSettingsViewController: NSViewController {
             return (constraint, constraint.constant)
         }
 
-        let divider = NSBox()
-        divider.boxType = .separator
-        add(divider, x: 18, top: 452, width: 280, height: 1, to: root)
-
         let feedback = footerButton("反馈问题", action: #selector(openFeedback))
-        add(feedback, x: 18, top: 465, width: 136, height: 32, to: root)
-        let quit = footerButton("退出", action: #selector(quitApp))
+        add(feedback, x: 0, top: 310, width: 136, height: 32, to: groupPage)
+        let quit = footerButton("退出桌宠", action: #selector(quitApp))
         quit.contentTintColor = NSColor(calibratedRed: 155 / 255, green: 79 / 255, blue: 63 / 255, alpha: 1)
-        add(quit, trailing: 18, top: 465, width: 136, height: 32, to: root)
+        add(quit, trailing: 0, top: 310, width: 136, height: 32, to: groupPage)
     }
 
     func setUpdateAvailable(_ available: Bool) {
         updateButton.isHidden = !available
+        tabs.setLabel(available ? "更多 ·" : "更多", forSegment: 3)
     }
 
     func setSignEditor(_ text: String) {
+        savedSign = text
+        validSignDraft = text
         signInput.stringValue = text
-        signHint.stringValue = signInstructions
-        signHint.textColor = mutedBrown
+        updateSignPreview()
+    }
+
+    private func signDraft() -> (text: String?, count: Int) {
+        let raw = signInput.stringValue
+        let trimmed = raw.trimmingCharacters(in: CharacterSet.whitespaces.subtracting(.controlCharacters))
+        let count = trimmed.unicodeScalars.count
+        let hasControls = raw.unicodeScalars.contains { scalar in
+            let code = scalar.value
+            return scalar.properties.generalCategory == .control || code == 0x2028 || code == 0x2029 ||
+                code == 0x061C || code == 0x200E || code == 0x200F ||
+                (0x202A...0x202E).contains(code) || (0x2066...0x2069).contains(code)
+        }
+        guard !hasControls, count <= LocalPeers.signLimit else { return (nil, count) }
+        return (LocalPeers.normalizedText(trimmed, limit: LocalPeers.signLimit), count)
+    }
+
+    private func updateSignPreview() {
+        let draft = signDraft()
+        saveSignButton.title = draft.text == "" ? "收起牌子" : (inRoom ? "保存并同步到房间" : "保存牌子")
+        saveSignButton.isEnabled = draft.text != nil
+        signHint.stringValue = draft.text == nil ? (draft.count > LocalPeers.signLimit ? "\(draft.count) / 24，超过字数限制" : "文字包含无效字符") : "\(draft.count) / 24"
+        signHint.textColor = draft.text == nil ? .systemRed : mutedBrown
+        if let text = draft.text { validSignDraft = text }
+        refreshSignScenes()
+    }
+
+    private func refreshSignScenes() {
+        preview.signText = appearanceTabs.selectedSegment == 4 ? validSignDraft : savedSign
+        desktopPreview.signText = savedSign
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        if notification.object as? NSTextField === signInput { updateSignPreview() }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        guard control === signInput, commandSelector == #selector(cancelOperation(_:)) else { return false }
+        cancelDraftOrClose()
+        return true
+    }
+
+    func cancelDraftOrClose() {
+        if signInput.stringValue != savedSign {
+            if let editor = signInput.currentEditor() { editor.string = savedSign }
+            signInput.stringValue = savedSign
+            updateSignPreview()
+        } else { onClose?() }
+    }
+
+    @objc private func clearSignDraft() {
+        if let editor = signInput.currentEditor() { editor.string = "" }
+        signInput.stringValue = ""
+        updateSignPreview()
     }
 
     @objc private func saveSign() {
-        guard let text = LocalPeers.normalizedText(signInput.stringValue, limit: LocalPeers.signLimit) else {
-            signHint.stringValue = "请输入一行文字，最多 24 个字符。"
-            signHint.textColor = .systemRed
-            return
-        }
+        guard let text = signDraft().text else { updateSignPreview(); return }
         onSaveSign?(text)
+        savedSign = text
+        validSignDraft = text
         signInput.stringValue = text
-        signHint.stringValue = text.isEmpty ? "已收起牌子。" : "已保存，同房间好友可见。"
-        signHint.textColor = mutedBrown
+        updateSignPreview()
+    }
+
+    @objc private func changeAppearanceTab() {
+        for (index, card) in appearanceCards.enumerated() { card.isHidden = index != appearanceTabs.selectedSegment }
+        refreshSignScenes()
+    }
+    @objc private func tryPreviewKey() { preview.pressAnonymousKey(showBubble: true) }
+    @objc private func restoreDisplay() {
+        if sizeSlider.doubleValue == 0 { sizeSlider.doubleValue = defaultPetScale; changeSize(sizeSlider) }
+        if opacitySlider.doubleValue == 0 { opacitySlider.doubleValue = 1; changeOpacity(opacitySlider) }
+        updateRestoreButton()
+    }
+    private func updateRestoreButton() {
+        let hidden = sizeSlider.doubleValue == 0 || opacitySlider.doubleValue == 0
+        restoreButton.isHidden = !hidden
+        desktopPreview.isHidden = hidden
+        desktopPreview.alphaValue = CGFloat(opacitySlider.doubleValue)
+        desktopPreview.wantsLayer = true
+        let scale = CGFloat(sizeSlider.doubleValue)
+        desktopPreview.layer?.setAffineTransform(CGAffineTransform(scaleX: scale, y: scale))
+    }
+
+    private func previewBackdrop() -> NSView {
+        let background = GardenBackdropView()
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 9
+        background.layer?.masksToBounds = true
+        return background
     }
 
     @objc private func downloadUpdate() { onDownloadUpdate?() }
@@ -555,18 +657,17 @@ final class PetSettingsViewController: NSViewController {
         shareSwitch.state = shareActivity ? .on : .off
         shareSwitch.isEnabled = shareActivityAvailable
         inRoom = roomCode != nil
+        updateSignPreview()
         lobby.isHidden = inRoom
         partnersHeading.isHidden = !inRoom
         peerScroll.isHidden = !inRoom
         networkState.isHidden = !inRoom
-        shareTop?.constant = inRoom ? 88 : 204
-        privacyTop?.constant = inRoom ? 110 : 226
+        shareTop?.constant = 88
+        shareSwitch.isHidden = !inRoom
         refreshDirectory()
         roomCodeLabel.isHidden = !roomConnected
         copyRoom.isHidden = !roomConnected
         exitRoom.isHidden = !inRoom
-        roomHint.isHidden = !roomConnected
-        roomHint.stringValue = roomPublic ? "其他人可以从公开房间列表加入。" : "私密房间通过房间码邀请，每间最多 16 人。"
         if let code = roomCode {
             let chars = Array(code)
             if chars.count == 20 {
@@ -587,16 +688,20 @@ final class PetSettingsViewController: NSViewController {
         }
         let skinName = PetSkin.named(skinID).name
         let localName = nickname.isEmpty ? skinName + " · 我" : nickname + " · " + skinName + " · 我"
+        previewName.savedNickname = nickname
+        previewName.update(name: nickname.isEmpty ? skinName : nickname, image: portrait(skinID), keys: keys, clicks: clicks)
         localRow.savedNickname = nickname
         localRow.update(name: localName, image: portrait(skinID), keys: keys, clicks: clicks)
         emptyMessage.isHidden = !roomConnected || !peers.isEmpty
-        emptyMessage.stringValue = "伙伴加入后会出现在这里。"
+        emptyMessage.stringValue = "暂无伙伴"
         updatePeers(peers)
         scaleValue.stringValue = "\(Int((scale * 100).rounded()))%"
         sizeSlider.doubleValue = scale
+        updateRestoreButton()
         labelsSwitch.state = showLabels ? .on : .off
         clickThroughSwitch.state = clickThrough ? .on : .off
         if activeSkinID != skinID {
+            preview.selectSkin(skinID); desktopPreview.selectSkin(skinID)
             activeSkinID = skinID
             skinCategory.selectedSegment = min(2, PetSkin.named(skinID).settingsGroup)
             rebuildSkinButtons()
@@ -605,8 +710,6 @@ final class PetSettingsViewController: NSViewController {
     }
 
     private func refreshSkinSelection() {
-        removeSkinButton.isHidden = skinCategory.selectedSegment != 3
-        removeSkinButton.isEnabled = activeSkinID.flatMap(PetSkin.find)?.isCustom == true
         for skin in PetSkin.all {
             guard let button = skinButtons[skin.id] else { continue }
             let selected = skin.id == activeSkinID
@@ -622,6 +725,9 @@ final class PetSettingsViewController: NSViewController {
     func refreshOptions(opacity: Double, desk: String, cursor: String = "system", accessories: PetAccessories = []) {
         opacitySlider.doubleValue = opacity
         opacityValue.stringValue = "\(Int((opacity * 100).rounded()))%"
+        updateRestoreButton()
+        preview.deskSkinID = desk; desktopPreview.deskSkinID = desk
+        preview.accessories = accessories; desktopPreview.accessories = accessories
         activeDeskID = desk
         activeCursorID = cursor
         sunglasses.state = accessories.contains(.sunglasses) ? .on : .off
@@ -634,7 +740,7 @@ final class PetSettingsViewController: NSViewController {
         for (id, button) in deskButtons {
             let selected = id == activeDeskID
             button.layer?.borderWidth = selected ? 1.5 : 0.8
-            button.layer?.borderColor = (selected ? NSColor(calibratedRed: 126 / 255, green: 148 / 255, blue: 105 / 255, alpha: 1) : mutedBrown.withAlphaComponent(0.25)).cgColor
+            button.layer?.borderColor = (selected ? NSColor(calibratedRed: 0, green: 107 / 255, blue: 80 / 255, alpha: 1) : mutedBrown.withAlphaComponent(0.25)).cgColor
             button.layer?.backgroundColor = (selected ? sage : paper).cgColor
             button.contentTintColor = darkBrown
         }
@@ -644,7 +750,7 @@ final class PetSettingsViewController: NSViewController {
         for (id, button) in cursorButtons {
             let selected = id == activeCursorID
             button.layer?.borderWidth = selected ? 1.5 : 0.8
-            button.layer?.borderColor = (selected ? NSColor(calibratedRed: 126 / 255, green: 148 / 255, blue: 105 / 255, alpha: 1) : mutedBrown.withAlphaComponent(0.25)).cgColor
+            button.layer?.borderColor = (selected ? NSColor(calibratedRed: 0, green: 107 / 255, blue: 80 / 255, alpha: 1) : mutedBrown.withAlphaComponent(0.25)).cgColor
             button.layer?.backgroundColor = (selected ? sage : paper).cgColor
             button.contentTintColor = darkBrown
         }
@@ -656,7 +762,7 @@ final class PetSettingsViewController: NSViewController {
         card.layer?.backgroundColor = NSColor(calibratedRed: 1, green: 253 / 255, blue: 248 / 255, alpha: 1).cgColor
         card.layer?.cornerRadius = 12
         card.layer?.borderWidth = 1
-        card.layer?.borderColor = NSColor(calibratedRed: 229 / 255, green: 222 / 255, blue: 201 / 255, alpha: 1).cgColor
+        card.layer?.borderColor = NSColor(calibratedRed: 191 / 255, green: 220 / 255, blue: 204 / 255, alpha: 1).cgColor
         return card
     }
 
@@ -665,12 +771,7 @@ final class PetSettingsViewController: NSViewController {
         skinButtons.removeAll()
         let category = skinCategory.selectedSegment
         let skins = PetSkin.all.filter { $0.settingsGroup == category }
-        skinContainer.frame.size.height = max(136, CGFloat((skins.count + 2) / 3) * 32)
-        if skins.isEmpty {
-            let hint = NSTextField(wrappingLabelWithString: "把 .wheek 外观包拖到这里，或点右上角导入")
-            hint.font = .systemFont(ofSize: 11); hint.textColor = mutedBrown; hint.alignment = .center
-            add(hint, x: 8, top: 36, width: 240, height: 34, to: skinContainer)
-        }
+        skinContainer.frame.size.height = max(136, CGFloat((skins.count + 2) / 3) * 50)
         for (index, skin) in skins.enumerated() {
             let button = NSButton(title: skin.name, target: self, action: #selector(selectSkin(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(skin.id)
@@ -678,25 +779,25 @@ final class PetSettingsViewController: NSViewController {
             button.isBordered = false
             button.wantsLayer = true
             button.layer?.cornerRadius = 8
-            button.image = skin.portrait(size: NSSize(width: 15, height: 16))
+            button.image = skin.portrait(size: NSSize(width: 24, height: 25))
             button.imagePosition = .imageLeading
-            add(button, x: CGFloat(index % 3) * 86, top: CGFloat(index / 3) * 32, width: 82, height: 28, to: skinContainer)
+            add(button, x: CGFloat(index % 3) * 86, top: CGFloat(index / 3) * 50, width: 82, height: 46, to: skinContainer)
             skinButtons[skin.id] = button
         }
         refreshSkinSelection()
     }
     func reloadSkins() { portraitCache.removeAll(); rebuildSkinButtons() }
     @objc private func changeSkinCategory() { rebuildSkinButtons() }
-    @objc private func installSkin() { onInstallSkin?() }
-    @objc private func deleteSkin() { onDeleteSkin?() }
     @objc private func changeSize(_ sender: NSSlider) {
         sender.doubleValue = (sender.doubleValue * 100).rounded() / 100
         scaleValue.stringValue = "\(Int((sender.doubleValue * 100).rounded()))%"
+        updateRestoreButton()
         onScaleChange?(sender.doubleValue)
     }
     @objc private func changeOpacity(_ sender: NSSlider) {
         sender.doubleValue = (sender.doubleValue * 100).rounded() / 100
         opacityValue.stringValue = "\(Int((sender.doubleValue * 100).rounded()))%"
+        updateRestoreButton()
         onOpacityChange?(sender.doubleValue)
     }
     @objc private func selectDesk(_ sender: NSButton) {
@@ -769,11 +870,19 @@ final class PetSettingsViewController: NSViewController {
 
     override func viewDidAppear() {
         super.viewDidAppear()
+        if escapeMonitor == nil {
+            escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, event.keyCode == 53, event.window === self.view.window else { return event }
+                self.cancelDraftOrClose()
+                return nil
+            }
+        }
         refreshDirectory()
     }
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
+        if let escapeMonitor = escapeMonitor { NSEvent.removeMonitor(escapeMonitor); self.escapeMonitor = nil }
         directory = nil
         showPublicRooms([])
     }
@@ -794,7 +903,14 @@ final class PetSettingsViewController: NSViewController {
             showPublicRooms(entries)
         }
         directoryStatus.isHidden = !entries.isEmpty
-        directoryStatus.stringValue = directory.connected ? "暂时没有公开房间" : directory.status
+        directoryStatus.stringValue = directory.connected ? "暂无公开房间" : directory.status
+        retryDirectory.isHidden = directory.connected || directory.status == "连接中" || directory.status == "未连接"
+    }
+
+    @objc private func retryPublicDirectory() {
+        directory = nil
+        showPublicRooms([])
+        refreshDirectory()
     }
 
     private func showPublicRooms(_ entries: [RoomDirectory.Entry]) {
@@ -827,14 +943,13 @@ final class PetSettingsViewController: NSViewController {
         onJoinPublicRoom?(entry)
     }
 
-    private func roomChoice(_ title: String, hint: String, publicRoom: Bool) -> NSButton {
+    private func roomChoice(_ title: String, publicRoom: Bool) -> NSButton {
         let button = footerButton(title, action: #selector(createRoomAction(_:)))
         button.tag = publicRoom ? 1 : 0
         button.setAccessibilityLabel(title)
         button.cell?.wraps = true
-        if !publicRoom { button.layer?.backgroundColor = NSColor(calibratedRed: 0.95, green: 0.93, blue: 0.88, alpha: 1).cgColor }
+        if !publicRoom { button.layer?.backgroundColor = NSColor(calibratedRed: 0.93, green: 0.98, blue: 0.95, alpha: 1).cgColor }
         let text = NSMutableAttributedString(string: title, attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: darkBrown])
-        text.append(NSAttributedString(string: "\n" + hint, attributes: [.font: NSFont.systemFont(ofSize: 10), .foregroundColor: mutedBrown]))
         button.attributedTitle = text
         return button
     }
@@ -877,7 +992,7 @@ final class PetSettingsViewController: NSViewController {
         let button = NSButton(title: title, target: self, action: action)
         button.isBordered = false
         button.wantsLayer = true
-        button.layer?.backgroundColor = NSColor(calibratedRed: 239 / 255, green: 231 / 255, blue: 214 / 255, alpha: 1).cgColor
+        button.layer?.backgroundColor = sage.cgColor
         button.layer?.cornerRadius = 8
         button.font = .systemFont(ofSize: 17, weight: .medium)
         button.contentTintColor = darkBrown
@@ -928,21 +1043,37 @@ extension PetSkin {
 
 private final class SettingsCardView: NSView {
     var closeAction: (() -> Void)?
-    var dropAction: ((URL) -> Void)?
-    override init(frame frameRect: NSRect) { super.init(frame: frameRect); registerForDraggedTypes([.fileURL]) }
-    required init?(coder: NSCoder) { super.init(coder: coder); registerForDraggedTypes([.fileURL]) }
-    private func packURL(_ sender: NSDraggingInfo) -> URL? {
-        guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              urls.count == 1, urls[0].pathExtension.lowercased() == "wheek" else { return nil }
-        return urls[0]
-    }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { packURL(sender) == nil ? [] : .copy }
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let url = packURL(sender), let dropAction = dropAction else { return false }
-        dropAction(url); return true
-    }
     override var acceptsFirstResponder: Bool { true }
     override func cancelOperation(_ sender: Any?) { closeAction?() }
+}
+
+private final class GardenBackdropView: NSView {
+    override var isFlipped: Bool { true }
+    private static let windowArt = Bundle.main.url(forResource: "garden-window", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
+    private let sky = NSGradient(starting: NSColor(srgbRed: 0.71, green: 0.93, blue: 0.93, alpha: 1),
+                                 ending: NSColor(srgbRed: 1, green: 0.97, blue: 0.78, alpha: 1))
+    override func draw(_ dirtyRect: NSRect) {
+        let w = bounds.width, h = bounds.height, horizon = round(h * 0.71)
+        sky?.draw(in: bounds, angle: 10)
+        NSColor(srgbRed: 1, green: 0.99, blue: 0.86, alpha: 0.38).setFill()
+        for (start, width) in [(CGFloat(0.67), CGFloat(0.15)), (0.91, 0.055)] {
+            let ray = NSBezierPath()
+            ray.move(to: NSPoint(x: w * start, y: 0))
+            ray.line(to: NSPoint(x: w * (start + width), y: 0))
+            ray.line(to: NSPoint(x: w * (start + width) - h * 0.64, y: horizon))
+            ray.line(to: NSPoint(x: w * start - h * 0.64, y: horizon))
+            ray.close()
+            ray.fill()
+        }
+        NSColor(srgbRed: 1, green: 0.89, blue: 0.68, alpha: 1).setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: horizon, width: w, height: h - horizon)).fill()
+        NSColor(srgbRed: 0.89, green: 0.70, blue: 0.42, alpha: 1).setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: horizon, width: w, height: 2)).fill()
+        let width = min(99, w * 0.33, h * 0.54)
+        NSGraphicsContext.current?.imageInterpolation = .none
+        Self.windowArt?.draw(in: NSRect(x: w * 0.065, y: h * 0.10, width: width, height: width * 45 / 77),
+                             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+    }
 }
 
 private final class FlippedView: NSView {
@@ -971,13 +1102,13 @@ private final class PeerRow: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(calibratedRed: 239/255, green: 235/255, blue: 221/255, alpha: 1).cgColor
+        layer?.backgroundColor = NSColor(calibratedRed: 237/255, green: 250/255, blue: 244/255, alpha: 1).cgColor
         layer?.cornerRadius = 9
         portrait.imageScaling = .scaleProportionallyUpOrDown
         addSubview(portrait)
         for label in [name, keys, clicks] {
             label.lineBreakMode = .byTruncatingTail
-            label.textColor = NSColor(calibratedRed: 77/255, green: 54/255, blue: 39/255, alpha: 1)
+            label.textColor = NSColor(calibratedRed: 24/255, green: 62/255, blue: 54/255, alpha: 1)
             addSubview(label)
         }
         name.lineBreakMode = .byTruncatingMiddle
@@ -997,7 +1128,7 @@ private final class PeerRow: NSView {
         rename.action = #selector(beginRename)
         rename.isHidden = true
         addSubview(rename)
-        nameInput.placeholderString = "留空使用毛色名"
+        nameInput.placeholderString = "昵称"
         nameInput.target = self
         nameInput.action = #selector(saveRename)
         nameInput.isHidden = true
@@ -1012,7 +1143,7 @@ private final class PeerRow: NSView {
         addSubview(cancelName)
         nameError.font = .systemFont(ofSize: 10)
         nameError.textColor = NSColor(calibratedRed: 0.65, green: 0.30, blue: 0.22, alpha: 1)
-        nameError.stringValue = "名称无效或超过 16 个字符"
+        nameError.stringValue = "昵称无效或超过 16 字"
         nameError.isHidden = true
         addSubview(nameError)
         keys.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)

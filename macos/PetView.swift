@@ -36,28 +36,15 @@ final class PetView: NSView {
     var onOpenSettings: (() -> Void)?
     var onPetHead: (() -> Void)?
     var onPoseChanged: (() -> Void)?
-    var onDropPack: ((URL) -> Void)?
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        return onDropPack != nil && droppedPack(sender) != nil ? .copy : []
-    }
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        guard let url = droppedPack(sender), let handler = onDropPack else { return false }
-        handler(url); return true
-    }
-    private func droppedPack(_ sender: NSDraggingInfo) -> URL? {
-        guard let urls = sender.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
-              urls.count == 1, urls[0].pathExtension.lowercased() == "wheek" else { return nil }
-        return urls[0]
-    }
-    var deskSkinID = "meadow" { didSet { needsDisplay = true } }
+    var deskSkinID = "meadow" { didSet { if deskSkinID != oldValue { needsDisplay = true } } }
     var signText = "" {
         didSet {
             guard signText != oldValue else { return }
-            sign = signText.isEmpty ? nil : NeonSign(signText)
+            sign = signText.isEmpty ? nil : NoticeSign(signText)
             needsDisplay = true
         }
     }
-    private var sign: NeonSign?
+    private var sign: NoticeSign?
     var sceneWidth: CGFloat { max(400, (sign?.plate.maxX ?? 0) + 10) }
     func windowSize(forPetSize size: NSSize) -> NSSize {
         NSSize(width: size.width * (sceneWidth / 400), height: size.height)
@@ -270,8 +257,8 @@ final class PetView: NSView {
     override var isFlipped: Bool { true }
     override var mouseDownCanMoveWindow: Bool { true }
 
-    override init(frame frameRect: NSRect) { super.init(frame: frameRect); registerForDraggedTypes([.fileURL]) }
-    required init?(coder: NSCoder) { super.init(coder: coder); registerForDraggedTypes([.fileURL]) }
+    override init(frame frameRect: NSRect) { super.init(frame: frameRect) }
+    required init?(coder: NSCoder) { super.init(coder: coder) }
     deinit {
         timer?.invalidate()
         blinkTimer?.invalidate()
@@ -857,45 +844,50 @@ final class PetView: NSView {
     }
 }
 
-@MainActor private struct NeonSign {
+@MainActor private struct NoticeSign {
+    private static let frameImage: NSImage? = {
+        guard let url = Bundle.main.url(forResource: "carrot-lamp-frame", withExtension: "png") else { return nil }
+        return NSImage(contentsOf: url)
+    }()
     let plate: CGRect
     private let caption: NSAttributedString
     private let textSize: CGSize
 
     init(_ text: String) {
-        let glow = NSShadow()
-        glow.shadowColor = NSColor(calibratedRed: 1, green: 0.36, blue: 0.73, alpha: 0.9)
-        glow.shadowBlurRadius = 3.5
-        glow.shadowOffset = .zero
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        paragraph.lineBreakMode = .byCharWrapping
         caption = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 26, weight: .semibold),
-            .foregroundColor: NSColor(calibratedRed: 1, green: 0.89, blue: 0.96, alpha: 1),
-            .shadow: glow
+            .font: NSFont.systemFont(ofSize: 22, weight: .bold),
+            .foregroundColor: NSColor(calibratedRed: 105/255, green: 62/255, blue: 39/255, alpha: 1),
+            .paragraphStyle: paragraph
         ])
-        textSize = caption.size()
-        plate = CGRect(x: 337, y: 114, width: max(68, ceil(textSize.width) + 30), height: max(49, ceil(textSize.height) + 12))
+        let naturalWidth = caption.size().width
+        let width = min(208, max(35, ceil(naturalWidth) + 1))
+        textSize = caption.boundingRect(with: NSSize(width: width, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading]).size
+        let height = max(58, ceil(textSize.height) + 32)
+        plate = CGRect(x: 399, y: 269 - height, width: max(146, width + 60), height: height)
     }
 
     func draw(in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
-        ctx.setFillColor(NSColor(calibratedRed: 0.25, green: 0.22, blue: 0.33, alpha: 1).cgColor)
-        for rect in [CGRect(x: plate.midX - 4, y: plate.maxY - 2, width: 8, height: 33),
-                     CGRect(x: plate.midX - 21, y: plate.maxY + 26, width: 42, height: 6)] {
-            ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 2, cornerHeight: 2, transform: nil))
-            ctx.fillPath()
+        ctx.interpolationQuality = .none
+        let green = NSColor(calibratedRed: 113/255, green: 195/255, blue: 157/255, alpha: 1)
+        ctx.setFillColor(green.cgColor)
+        ctx.fill(CGRect(x: plate.midX - 4, y: plate.maxY - 4, width: 8, height: 16))
+        ctx.fill(CGRect(x: plate.midX - 14, y: 279, width: 28, height: 5))
+        if let image = Self.frameImage {
+            let sx: [CGFloat] = [0, 20, 54, 72], sy: [CGFloat] = [0, 14, 26, 34]
+            let dx: [CGFloat] = [plate.minX, plate.minX + 32, plate.maxX - 28, plate.maxX]
+            let dy: [CGFloat] = [plate.minY, plate.minY + 22, plate.maxY - 13, plate.maxY]
+            for row in 0..<3 { for col in 0..<3 {
+                let source = NSRect(x: sx[col], y: 34 - sy[row + 1], width: sx[col + 1] - sx[col], height: sy[row + 1] - sy[row])
+                let destination = NSRect(x: dx[col], y: dy[row], width: dx[col + 1] - dx[col], height: dy[row + 1] - dy[row])
+                image.draw(in: destination, from: source, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            } }
         }
-        let rim = CGPath(roundedRect: plate, cornerWidth: 9, cornerHeight: 9, transform: nil)
-        ctx.setFillColor(NSColor(calibratedRed: 0.14, green: 0.11, blue: 0.21, alpha: 1).cgColor)
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.27, green: 0.94, blue: 0.88, alpha: 0.24).cgColor)
-        ctx.setLineWidth(9)
-        ctx.addPath(rim)
-        ctx.drawPath(using: .fillStroke)
-        ctx.setLineWidth(2.2)
-        ctx.setStrokeColor(NSColor(calibratedRed: 0.49, green: 0.98, blue: 0.91, alpha: 1).cgColor)
-        ctx.addPath(rim)
-        ctx.strokePath()
-        caption.draw(at: CGPoint(x: plate.midX - textSize.width / 2, y: plate.midY - textSize.height / 2))
+        caption.draw(with: NSRect(x: plate.minX + 32, y: plate.midY + 7 - ceil(textSize.height) / 2, width: plate.width - 60, height: ceil(textSize.height)), options: [.usesLineFragmentOrigin, .usesFontLeading])
     }
 }
 

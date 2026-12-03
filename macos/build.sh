@@ -15,6 +15,7 @@ cp macos/Info.plist "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" "$app/Contents/Info.plist"
 cp assets/avatar.png assets/pixel/{guinea-pig-*,mouth-*,accessory-*}.png assets/pixel/coats/*.png assets/pixel/doze.txt "$app/Contents/Resources/"
+cp assets/pixel/{carrot-lamp-frame,garden-window}.png "$app/Contents/Resources/"
 cp assets/qq-group.png "$app/Contents/Resources/"
 cp assets/pixel/paw.png "$app/Contents/Resources/"
 cp assets/pixel/mac-keyboard.png "$app/Contents/Resources/keyboard.png"
@@ -44,9 +45,9 @@ done
 iconutil -c icns "$work/WheekKeys.iconset" -o "$app/Contents/Resources/WheekKeys.icns"
 for arch in arm64 x86_64; do
   xcrun swiftc -import-objc-header macos/WheekArchive.h -swift-version 5 -parse-as-library -O -target "$arch-apple-macos11.0" \
-    macos/main.swift macos/AnonymousKeyboardInput.swift macos/PetSkin.swift macos/CursorTheme.swift macos/WheekPackLoader.swift macos/PetView.swift macos/PetSettings.swift macos/FriendDesktop.swift \
+    macos/main.swift macos/AnonymousKeyboardInput.swift macos/PetSkin.swift macos/CursorTheme.swift macos/PetView.swift macos/PetSettings.swift macos/FriendDesktop.swift \
     macos/LocalPeers.swift macos/RoomTransport.swift macos/RoomMembership.swift macos/RoomDirectory.swift \
-    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PeerProtocolSmokeTest.swift macos/WheekPackSmokeTest.swift \
+    macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PeerProtocolSmokeTest.swift \
     -larchive -framework IOKit -framework Carbon -o "$work/WheekKeys-$arch"
 done
 lipo -create "$work/WheekKeys-arm64" "$work/WheekKeys-x86_64" -output "$app/Contents/MacOS/WheekKeys"

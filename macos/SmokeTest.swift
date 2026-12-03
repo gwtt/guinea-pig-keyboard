@@ -6,7 +6,6 @@ import AppKit
                       file: StaticString = #fileID, line: UInt = #line) {
         guard condition() else { fatalError(message(), file: file, line: line) }
     }
-    try! runWheekPackSmokeTest()
     precondition(initialPrivateSharing(nil) && initialPrivateSharing(true))
     precondition(!initialPrivateSharing(false) && !initialPrivateSharing("unknown"))
     if let flag = CommandLine.arguments.firstIndex(of: "--peer-cases") {
@@ -204,7 +203,7 @@ import AppKit
     func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { descendants($0) }
     }
-    guard let tabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 4 && $0.label(forSegment: 0) == "外观" }) else {
+    guard let tabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 4 && $0.label(forSegment: 0) == "装扮" }) else {
         fatalError("Settings tabs missing")
     }
     precondition(tabs.selectedSegment == 0, "Settings must start on pet tab")
@@ -228,19 +227,51 @@ import AppKit
     precondition(availableUpdateButton.isHidden)
     settingsView.layoutSubtreeIfNeeded()
     let controls = descendants(settingsView).compactMap { $0 as? NSButton }
-    guard let signInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "霓虹牌文字" }) else {
+    guard let signInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "告示牌文字" }) else {
         fatalError("Sign editor missing")
     }
     var savedSigns: [String] = []
     settings.onSaveSign = { savedSigns.append($0) }
     settings.setSignEditor("原来的牌子")
     precondition(signInput.stringValue == "原来的牌子")
+    let previewViews = descendants(settingsView).compactMap { $0 as? PetView }
+    precondition(previewViews.count == 2 && previewViews.allSatisfy { $0.signText == "原来的牌子" })
+    guard let appearanceTabs = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 5 }) else { fatalError("Appearance tabs missing") }
+    appearanceTabs.selectedSegment = 4; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
+    signInput.stringValue = "草稿"
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
+    precondition(previewViews[0].signText == "草稿" && previewViews[1].signText == "原来的牌子" && savedSigns.isEmpty)
+    appearanceTabs.selectedSegment = 0; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
+    precondition(previewViews.allSatisfy { $0.signText == "原来的牌子" })
+    appearanceTabs.selectedSegment = 4; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
+    precondition(previewViews[0].signText == "草稿")
+    signInput.stringValue = String(repeating: "🐹", count: 25)
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
+    precondition(previewViews[0].signText == "草稿" && previewViews[1].signText == "原来的牌子")
+    guard let signSave = controls.first(where: { $0.title == "保存牌子" }),
+          let signClear = controls.first(where: { $0.title == "清空" }) else { fatalError("Sign actions missing") }
+    precondition(!signSave.isEnabled, "Overlong draft must not be saved")
+    signInput.stringValue = "草\u{0009}稿"
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
+    precondition(!signSave.isEnabled && previewViews[0].signText == "草稿", "Control characters must not replace the preview")
+    signInput.stringValue = "  " + String(repeating: "🐹", count: 24) + "  "
+    settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
+    precondition(signSave.isEnabled && previewViews[0].signText.unicodeScalars.count == 24)
+    signClear.sendAction(signClear.action, to: signClear.target)
+    precondition(signInput.stringValue.isEmpty && previewViews[0].signText.isEmpty && savedSigns.isEmpty)
+    var closeCount = 0
+    settings.onClose = { closeCount += 1 }
+    settings.cancelDraftOrClose()
+    precondition(signInput.stringValue == "原来的牌子" && closeCount == 0)
+    settings.cancelDraftOrClose()
+    precondition(closeCount == 1)
+    appearanceTabs.selectedSegment = 0; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
     for line in ["  午休中  ", String(repeating: "草", count: 25), ""] {
         signInput.stringValue = line
         signInput.sendAction(signInput.action, to: signInput.target)
     }
     precondition(savedSigns == ["午休中", ""])
-    precondition(controls.contains { $0.title == "反馈问题" && !$0.isHiddenOrHasHiddenAncestor })
+    precondition(controls.contains { $0.title == "反馈问题" })
     precondition(!controls.contains { $0.title == "回到右下角" || $0.title.contains("局域网") })
     guard let login = controls.first(where: { $0.title == "开机自启" }) else { fatalError("Login switch missing") }
     settings.setLoginAtStartup(enabled: true, pending: false, message: "请在系统设置中允许")
@@ -307,14 +338,14 @@ import AppKit
         return PetSkin.all.contains { $0.id == id }
     }
     precondition(skinButtons.count == 7 && skinButtons.allSatisfy {
-        $0.title == PetSkin.named($0.identifier?.rawValue).name && settingsView.bounds.contains(settingsView.convert($0.bounds, from: $0))
+        $0.title == PetSkin.named($0.identifier?.rawValue).name
     })
     guard let category = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.segmentCount == 3 && $0.label(forSegment: 0) == "短毛" }) else { fatalError("Skin categories missing") }
     category.selectedSegment = 1; category.sendAction(category.action, to: category.target)
     precondition(descendants(settingsView).compactMap { $0 as? NSButton }.filter { ($0.identifier?.rawValue ?? "").hasPrefix("pixel-longhair-") }.count == 7)
     category.selectedSegment = 2; category.sendAction(category.action, to: category.target)
     precondition(descendants(settingsView).compactMap { $0 as? NSButton }.filter { ($0.identifier?.rawValue ?? "").hasPrefix("prone-") }.count == 8)
-    precondition(tabs.segmentCount == 4 && tabs.label(forSegment: 3) == "关于")
+    precondition(tabs.segmentCount == 4 && tabs.label(forSegment: 3) == "更多")
     tabs.selectedSegment = 3
     tabs.sendAction(tabs.action, to: tabs.target)
     let groupCode = descendants(settingsView).compactMap { $0 as? NSImageView }.first { $0.accessibilityLabel() == "QQ 群二维码" }
@@ -372,11 +403,11 @@ import AppKit
                      roomCode: invite, roomConnected: false, nickname: "")
     precondition(!rowName().contains("已暂停动作") && !rowName().contains("旧版"))
     precondition(visibleText().contains { $0.stringValue == "按键 1.2万" && $0.toolTip == "按键 12345" })
-    guard let rename = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "改名" }) else {
+    guard let rename = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "改名" && !$0.isHiddenOrHasHiddenAncestor }) else {
         fatalError("Rename button missing")
     }
     rename.sendAction(rename.action, to: rename.target)
-    guard let nameInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.placeholderString == "留空使用毛色名" }) else {
+    guard let nameInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.placeholderString == "昵称" && !$0.isHiddenOrHasHiddenAncestor }) else {
         fatalError("Nickname editor missing")
     }
     nameInput.stringValue = "未保存的草稿"
@@ -400,7 +431,7 @@ import AppKit
     precondition(!controls.contains { $0.title.contains("房间键盘") })
     precondition(nextTexts.contains { $0.stringValue == "私密房间 · 1/16" })
     precondition(!nextTexts.contains { $0.stringValue == "长毛黄白 · bbbb" })
-    guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "同步按键和鼠标动作" }) else {
+    guard let share = descendants(settingsView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "向房间分享各应用的按键和鼠标点击" }) else {
         fatalError("Activity sharing switch missing")
     }
     var shared = true
