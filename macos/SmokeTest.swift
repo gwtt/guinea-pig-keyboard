@@ -222,6 +222,9 @@ import AppKit
                  NetworkKeyCodes.scan(for: 110) == 349)
     print("Verified cross-platform activity packets, key codes, pause and expiry")
     _ = NSApplication.shared
+    let todoDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    defer { try? FileManager.default.removeItem(at: todoDirectory) }
+    let todos = DeskTodos(directory: todoDirectory)
     let atlas = PanelCoatAtlas.shared
     precondition(PetSkin.all.count == 22 && PetSkin.all.allSatisfy { atlas.tile(for: $0) != nil }, "Panel atlas does not cover all built-in coats")
     let missingAtlas = PanelCoatAtlas(image: nil)
@@ -230,6 +233,8 @@ import AppKit
         precondition(missingAtlas.tile(for: skin) == nil && missingAtlas.portrait(skin, size: NSSize(width: 24, height: 25)) != nil, "Missing atlas fallback failed")
     }
     let settings = PetSettingsViewController()
+    settings.todos = todos
+    settings.onTodosChanged = { [weak settings] in settings?.refreshTodos() }
     let settingsView = settings.view
     func descendants(_ view: NSView) -> [NSView] {
         [view] + view.subviews.flatMap { descendants($0) }
@@ -291,6 +296,62 @@ import AppKit
     appearanceTabs.selectedSegment = 3; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
     precondition(cursorPreview.image != nil, "Cursor preview did not load")
     appearanceTabs.selectedSegment = 4; appearanceTabs.sendAction(appearanceTabs.action, to: appearanceTabs.target)
+    guard let signSections = descendants(settingsView).compactMap({ $0 as? NSSegmentedControl }).first(where: { $0.label(forSegment: 0) == "待办" }),
+          let todoInput = descendants(settingsView).compactMap({ $0 as? NSTextField }).first(where: { $0.accessibilityLabel() == "一句话待办" }),
+          let addTodo = controls.first(where: { $0.title == "记下" }), let finishTodo = controls.first(where: { $0.title == "完成" }),
+          let history = controls.first(where: { $0.title == "待办表" }) else { fatalError("Todo controls missing") }
+    precondition(signSections.selectedSegment == 0)
+    let todoSender = LocalPeers()
+    todoSender.payload = { ("pixel-longhair-cream", 0, 0, []) }
+    var todoRecipients: [String: LocalPeers.Peer] = [:]
+    func checkTodoRelay(_ expected: String) {
+        todoSender.signText = todos.displaySign(fallback: "原来的牌子")
+        let packets = todoSender.statePackets()
+        let signs = packets.filter { $0.hasPrefix("WB1|") }
+        precondition(signs.count == 1 && signs[0].hasSuffix("|" + Data(expected.utf8).base64EncodedString()))
+        for packet in packets { LocalPeers.apply(bytes: Array(packet.utf8), ownID: ownID, now: 1, peers: &todoRecipients) }
+        precondition(todoRecipients.count == 1 && todoRecipients.values.first?.signText == expected)
+    }
+    let longTodo = String(repeating: "🥕", count: 28) + "核对明细"
+    todoInput.stringValue = "  寄出样品  "; addTodo.performClick(nil)
+    todoInput.stringValue = longTodo; addTodo.performClick(nil)
+    precondition(DeskTodos(directory: todoDirectory).current?.text == "寄出样品")
+    precondition(previewViews.allSatisfy { $0.signText == "☐ 寄出样品" } && savedSigns.isEmpty)
+    checkTodoRelay("☐ 寄出样品")
+    finishTodo.performClick(nil)
+    precondition(todos.current?.text == longTodo && previewViews.allSatisfy { $0.signText.hasSuffix("…") })
+    checkTodoRelay("☐ " + String(repeating: "🥕", count: 21) + "…")
+    history.performClick(nil)
+    guard let historyWindow = NSApp.windows.first(where: { $0.title == "待办表" }), let historyView = historyWindow.contentView,
+          let table = descendants(historyView).compactMap({ $0 as? NSTableView }).first,
+          let date = descendants(historyView).compactMap({ $0 as? NSDatePicker }).first,
+          let period = descendants(historyView).compactMap({ $0 as? NSSegmentedControl }).first,
+          let finishSelected = descendants(historyView).compactMap({ $0 as? NSButton }).first(where: { $0.title == "完成所选待办" }) else { fatalError("Missing todo history") }
+    func historyLines() -> [String] {
+        (0..<table.numberOfRows).compactMap { (table.delegate?.tableView?(table, viewFor: table.tableColumns[0], row: $0) as? NSTextField)?.stringValue }
+    }
+    guard let longRow = historyLines().firstIndex(where: { $0.contains(longTodo) }) else { fatalError("History lost full text") }
+    table.selectRowIndexes(IndexSet(integer: longRow), byExtendingSelection: false)
+    finishSelected.performClick(nil)
+    precondition(DeskTodos(directory: todoDirectory).current == nil && previewViews.allSatisfy { $0.signText == "原来的牌子" } && savedSigns.isEmpty)
+    checkTodoRelay("原来的牌子")
+    var calendar = Calendar(identifier: .gregorian); calendar.timeZone = .current
+    let dec31 = calendar.date(from: DateComponents(year: 2001, month: 12, day: 31, hour: 22, minute: 4))!
+    try! todos.add("跨年完成", at: dec31)
+    try! todos.complete(todos.current!.id, at: dec31.addingTimeInterval(4 * 3600))
+    try! todos.add("同月", at: calendar.date(byAdding: .day, value: -11, to: dec31)!)
+    try! todos.add("同年", at: calendar.date(byAdding: .month, value: -1, to: dec31)!)
+    try! todos.add("次年", at: calendar.date(byAdding: .day, value: 1, to: dec31)!)
+    date.dateValue = dec31; date.sendAction(date.action, to: date.target)
+    precondition(historyLines().count == 2 && historyLines().last?.contains("完成于 2002-01-01 02:04") == true)
+    period.selectedSegment = 1; period.sendAction(period.action, to: period.target)
+    precondition(historyLines().count == 4 && historyLines().contains { $0.contains("同月") })
+    period.selectedSegment = 2; period.sendAction(period.action, to: period.target)
+    precondition(historyLines().count == 5 && historyLines().contains { $0.contains("同年") } && !historyLines().contains { $0.contains("次年") })
+    historyWindow.close()
+    while let task = todos.current { try! todos.complete(task.id) }
+    settings.refreshTodos()
+    signSections.selectedSegment = 1; signSections.sendAction(signSections.action, to: signSections.target)
     signInput.stringValue = "草稿"
     settings.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: signInput))
     precondition(previewViews[0].signText == "草稿" && previewViews[1].signText == "原来的牌子" && savedSigns.isEmpty)

@@ -39,7 +39,7 @@ for arch in arm64 x86_64; do
     macos/main.swift macos/AnonymousKeyboardInput.swift macos/TabletInput.swift macos/PetSkin.swift \
     macos/CursorTheme.swift macos/CursorAnimation.swift macos/PetView.swift macos/PetMotion.swift \
     macos/PetSettings.swift macos/PetUpdateChecker.swift macos/MacUpdateInstaller.swift macos/FriendDesktop.swift \
-    macos/LocalPeers.swift macos/RoomTransport.swift macos/RoomMembership.swift macos/RoomDirectory.swift \
+    macos/DeskTodos.swift macos/TodoEditorView.swift macos/LocalPeers.swift macos/RoomTransport.swift macos/RoomMembership.swift macos/RoomDirectory.swift \
     macos/NetworkKeyCodes.swift macos/SmokeTest.swift macos/PetMotionSmokeTest.swift macos/UpdatePackageSmokeTest.swift macos/PeerProtocolSmokeTest.swift \
     -larchive -framework IOKit -framework Carbon -o "$work/WheekKeys-$arch"
 done

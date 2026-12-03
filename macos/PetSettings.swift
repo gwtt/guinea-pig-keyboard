@@ -9,6 +9,12 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
     var onSaveNickname: ((String) -> Bool)?
     var onInteraction: ((String, String) -> Bool)?
     var onSaveSign: ((String) -> Void)?
+    var todos: DeskTodos?
+    var onTodosChanged: (() -> Void)?
+    private var todoEditor: TodoEditorView?
+    var isEditingTodo: Bool { todoEditor?.isEditing == true }
+    private let roomSignEditor = NSView()
+    private let signSections = NSSegmentedControl(labels: ["待办", "房间告示"], trackingMode: .selectOne, target: nil, action: nil)
     var onScaleChange: ((Double) -> Void)?
     var onShowLabelsChange: ((Bool) -> Void)?
     var onClickThroughChange: ((Bool) -> Void)?
@@ -356,25 +362,36 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         add(opacitySlider, x: 12, top: 102, width: 256, height: 20, to: displayCard)
 
         let signCard = cardView()
-        add(signCard, x: 0, top: 4, width: 280, height: 130, to: appearanceDocument)
+        add(signCard, x: 0, top: 4, width: 280, height: 238, to: appearanceDocument)
         appearanceCards.append(signCard)
         changeAppearanceTab()
-        add(sectionLabel("告示牌"), x: 12, top: 8, width: 120, height: 18, to: signCard)
+        signSections.selectedSegment = todos == nil ? 1 : 0
+        signSections.target = self; signSections.action = #selector(changeSignSection)
+        add(signSections, x: 12, top: 8, width: 256, height: 26, to: signCard)
+        add(roomSignEditor, x: 0, top: 40, width: 280, height: 145, to: signCard)
+        if let todos {
+            let editor = TodoEditorView(store: todos)
+            editor.onChanged = { [weak self] in self?.onTodosChanged?() }
+            add(editor, x: 12, top: 46, width: 256, height: 178, to: signCard)
+            todoEditor = editor
+        }
+        add(sectionLabel("告示牌文字"), x: 12, top: 8, width: 240, height: 18, to: roomSignEditor)
         signInput.setAccessibilityLabel("告示牌文字")
         signInput.cell?.usesSingleLineMode = true
         signInput.delegate = self
         signInput.target = self
         signInput.action = #selector(saveSign)
-        add(signInput, x: 12, top: 32, width: 256, height: 24, to: signCard)
+        add(signInput, x: 12, top: 32, width: 256, height: 24, to: roomSignEditor)
         let clearSign = NSButton(title: "清空", target: self, action: #selector(clearSignDraft))
-        add(clearSign, x: 12, top: 88, width: 70, height: 28, to: signCard)
+        add(clearSign, x: 12, top: 88, width: 70, height: 28, to: roomSignEditor)
         saveSignButton.target = self; saveSignButton.action = #selector(saveSign)
         saveSignButton.font = .systemFont(ofSize: 12, weight: .medium)
-        add(saveSignButton, x: 88, top: 88, width: 180, height: 28, to: signCard)
+        add(saveSignButton, x: 88, top: 88, width: 180, height: 28, to: roomSignEditor)
         signHint.font = .systemFont(ofSize: 10)
         signHint.textColor = mutedBrown
         signHint.stringValue = "0 / 24"
-        add(signHint, x: 12, top: 62, width: 256, height: 18, to: signCard)
+        add(signHint, x: 12, top: 62, width: 256, height: 18, to: roomSignEditor)
+        changeSignSection()
 
         let behaviorCard = cardView()
         add(behaviorCard, x: 0, top: 144, width: 280, height: 160, to: settingsDocument)
@@ -514,7 +531,8 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
 
     private func updateSignPreview() {
         let draft = signDraft()
-        saveSignButton.title = draft.text == "" ? "收起牌子" : (inRoom ? "保存并同步到房间" : "保存牌子")
+        if todos?.current != nil { saveSignButton.title = draft.text == "" ? "清除房间告示" : "保存房间告示" }
+        else { saveSignButton.title = draft.text == "" ? "收起牌子" : (inRoom ? "保存并同步到房间" : "保存牌子") }
         saveSignButton.isEnabled = draft.text != nil
         signHint.stringValue = draft.text == nil ? (draft.count > LocalPeers.signLimit ? "\(draft.count) / 24，超过字数限制" : "文字包含无效字符") : "\(draft.count) / 24"
         signHint.textColor = draft.text == nil ? .systemRed : mutedBrown
@@ -522,9 +540,22 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
         refreshSignScenes()
     }
 
+    @objc private func changeSignSection() {
+        roomSignEditor.isHidden = signSections.selectedSegment == 0
+        todoEditor?.isHidden = signSections.selectedSegment == 1
+        refreshSignScenes()
+    }
+
+    func refreshTodos() {
+        todoEditor?.refresh()
+        updateSignPreview()
+    }
+
     private func refreshSignScenes() {
-        preview.signText = appearanceTabs.selectedSegment == 4 ? validSignDraft : savedSign
-        desktopPreview.signText = savedSign
+        let desktopSign = todos?.displaySign(fallback: savedSign) ?? savedSign
+        let editingPublic = appearanceTabs.selectedSegment == 4 && signSections.selectedSegment == 1
+        preview.signText = editingPublic ? validSignDraft : desktopSign
+        desktopPreview.signText = desktopSign
     }
 
     func controlTextDidChange(_ notification: Notification) {
@@ -539,7 +570,7 @@ final class PetSettingsViewController: NSViewController, NSTextFieldDelegate {
 
     func cancelDraftOrClose() {
         if qqPopover?.isShown == true { qqPopover?.performClose(nil); return }
-        if signInput.stringValue != savedSign {
+        if appearanceTabs.selectedSegment == 4 && signSections.selectedSegment == 1 && signInput.stringValue != savedSign {
             if let editor = signInput.currentEditor() { editor.string = savedSign }
             signInput.stringValue = savedSign
             updateSignPreview()

@@ -72,6 +72,8 @@ namespace WheekKeys
         private readonly Forms.NotifyIcon tray;
         private readonly string settingsPath;
         private readonly LocalPeers peers = new LocalPeers();
+        internal readonly DeskTodos Todos = new DeskTodos(DataDirectory);
+        private Guid? pressedTodo;
         private readonly DispatcherTimer timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         private readonly DispatcherTimer networkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         private readonly FriendDesktop friends;
@@ -81,6 +83,7 @@ namespace WheekKeys
         private readonly Stopwatch clock = Stopwatch.StartNew();
         private long keyCount, clickCount;
         private string nickname = "";
+        private string roomNotice = "";
         private bool settingsDirty;
         private double nextSave;
         private DesktopInput input;
@@ -115,6 +118,10 @@ namespace WheekKeys
             settingsPath = Path.Combine(DataDirectory, "settings.txt");
             placement = new WindowPlacement(this, delegate { SaveSettings(); }, delegate { InteractLocally(); return true; });
             RestoreSettings();
+            if (Todos.Current != null) RefreshTodoSign();
+            PreviewMouseLeftButtonDown += TodoSignDown;
+            PreviewMouseLeftButtonUp += TodoSignUp;
+            MouseLeave += delegate { pressedTodo = null; };
             friends = new FriendDesktop(this, viewport);
             tray = new Forms.NotifyIcon();
             tray.Text = "豚鼠键盘";
@@ -225,7 +232,7 @@ namespace WheekKeys
                 if (keyCount < long.MaxValue) keyCount++;
                 settingsDirty = true;
             }
-            peers.RecordKey(scan, now);
+            if (settingsWindow == null || !settingsWindow.IsEditingTodo) peers.RecordKey(scan, now);
             if (IsVisible) scene.PressKey(scan);
         }
 
@@ -322,7 +329,8 @@ namespace WheekKeys
         internal long KeyCount { get { return keyCount; } }
         internal long ClickCount { get { return clickCount; } }
         internal string Nickname { get { return nickname; } }
-        internal string SignText { get { return peers.SignText; } }
+        internal string SignText { get { return roomNotice; } }
+        internal string DisplaySign { get { var item = Todos.Current; return item == null ? roomNotice : item.SignCaption; } }
         internal AppUpdater Updater { get { return updater; } }
 
         internal async Task InstallUpdateAsync()
@@ -379,19 +387,63 @@ namespace WheekKeys
                 error = "请输入一行文字，最多 24 个字符。";
                 return false;
             }
-            string previous = peers.SignText;
-            peers.SignText = text;
+            string previous = roomNotice;
+            roomNotice = text;
             if (!SaveSettings())
             {
-                peers.SignText = previous;
+                roomNotice = previous;
                 error = "牌子保存失败，请检查本地设置文件。";
                 return false;
             }
-            scene.SignText = text;
-            ApplySize(petWidth);
-            peers.RefreshState();
+            RefreshTodoSign();
             error = null;
             return true;
+        }
+
+        internal bool AddTodo(string text, out string error)
+        {
+            if (!Todos.Add(text, DateTimeOffset.Now, out error)) return false;
+            RefreshTodoSign();
+            return true;
+        }
+
+        internal bool CompleteTodo(Guid id, out string error)
+        {
+            if (!Todos.Complete(id, DateTimeOffset.Now, out error)) return false;
+            RefreshTodoSign();
+            return true;
+        }
+
+        private void RefreshTodoSign()
+        {
+            scene.SignText = DisplaySign;
+            if (peers.SignText != scene.SignText)
+            {
+                peers.SignText = scene.SignText;
+                peers.RefreshState();
+            }
+            ApplySize(petWidth);
+            if (settingsWindow != null) settingsWindow.RefreshTodos();
+        }
+
+        private void TodoSignDown(object sender, MouseButtonEventArgs e)
+        {
+            var item = Todos.Current;
+            pressedTodo = null;
+            if (item == null || altHeld || !scene.ContainsSign(e.GetPosition(scene))) return;
+            if (e.ClickCount == 1) pressedTodo = item.Id;
+            e.Handled = true;
+        }
+
+        private void TodoSignUp(object sender, MouseButtonEventArgs e)
+        {
+            Guid? id = pressedTodo;
+            pressedTodo = null;
+            if (!id.HasValue || altHeld || !scene.ContainsSign(e.GetPosition(scene))) return;
+            if (Todos.Current == null || Todos.Current.Id != id.Value) return;
+            string error;
+            if (!CompleteTodo(id.Value, out error)) overlay.Show(error);
+            e.Handled = true;
         }
 
         internal void SetClickThrough(bool value)
@@ -583,8 +635,8 @@ namespace WheekKeys
                     double.IsNaN(left) || double.IsInfinity(left) || double.IsNaN(top) || double.IsInfinity(top) ||
                     double.IsNaN(width) || double.IsInfinity(width)) return;
                 string sign;
-                peers.SignText = values.Length > 16 && PetText.TryNormalize(values[16], PetText.SignLimit, out sign) ? sign : "";
-                scene.SignText = peers.SignText;
+                roomNotice = values.Length > 16 && PetText.TryNormalize(values[16], PetText.SignLimit, out sign) ? sign : "";
+                peers.SignText = scene.SignText = DisplaySign;
                 ApplySize(width);
                 Left = left;
                 Top = top;

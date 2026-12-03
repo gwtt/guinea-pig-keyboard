@@ -74,6 +74,9 @@ private final class PetPanel: NSPanel {
 
 private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let defaults = UserDefaults.standard
+    private let todos = DeskTodos()
+    private var roomNotice = ""
+    private var displaySign: String { todos.displaySign(fallback: roomNotice) }
     private var window: PetPanel!
     private var pet: PetView!
     private var statusItem: NSStatusItem!
@@ -126,8 +129,10 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         let windowScale = scale > 0 ? scale : defaultPetScale
         let petSize = NSSize(width: baseSize.width * windowScale, height: baseSize.height * windowScale)
         pet = PetView(frame: NSRect(origin: .zero, size: petSize))
-        peers.signText = LocalPeers.normalizedText(defaults.string(forKey: "signText") ?? "", limit: LocalPeers.signLimit) ?? ""
+        roomNotice = LocalPeers.normalizedText(defaults.string(forKey: "signText") ?? "", limit: LocalPeers.signLimit) ?? ""
+        peers.signText = displaySign
         pet.signText = peers.signText
+        pet.actionTodoID = todos.current?.id
         let size = pet.windowSize(forPetSize: petSize)
         let visible = (NSScreen.main ?? NSScreen.screens.first)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         var origin = NSPoint(x: visible.maxX - size.width - 20, y: visible.minY + 20)
@@ -156,6 +161,11 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         pet.accessories = PetAccessories(code: defaults.string(forKey: "accessories")) ?? []
         pet.onOpenSettings = { [weak self] in self?.showSettings() }
         pet.onPetHead = { [weak self] in self?.pet.celebrate() }
+        pet.onCompleteTodo = { [weak self] id in
+            guard let self else { return }
+            do { try self.todos.complete(id); self.refreshTodoSign() }
+            catch { self.pet.celebrate("未能保存待办，请重试") }
+        }
         anonymousInput.onPulse = { [weak self] in
             guard let self else { return }
             self.pet.pressAnonymousKey()
@@ -337,6 +347,14 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         updateFriends()
         refreshSettings()
     }
+    private func refreshTodoSign() {
+        pet.actionTodoID = todos.current?.id
+        pet.signText = displaySign
+        if peers.signText != pet.signText { peers.signText = pet.signText; peers.refreshState() }
+        resizeWindow(keepRightEdge: false)
+        settingsController?.refreshTodos()
+    }
+
     @objc private func showSettingsFromMenu(_ sender: NSMenuItem) {
         showSettings(anchor: statusItem.button)
     }
@@ -347,6 +365,8 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
         }
         if settingsController == nil {
             let created = PetSettingsViewController()
+            created.todos = todos
+            created.onTodosChanged = { [weak self] in self?.refreshTodoSign() }
             created.onOpacityChange = { [weak self] value in
                 guard let self else { return }
                 self.opacity = value
@@ -415,11 +435,9 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             }
             created.onSaveSign = { [weak self] text in
                 guard let self else { return }
-                self.peers.signText = text
+                self.roomNotice = text
                 self.defaults.set(text, forKey: "signText")
-                self.pet.signText = text
-                self.resizeWindow(keepRightEdge: false)
-                self.peers.refreshState()
+                self.refreshTodoSign()
                 self.updateFriends()
             }
             created.onCreateRoom = { [weak self] isPublic in
@@ -451,7 +469,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
             settingsPopover = popover
         }
         guard let controller = settingsController else { return }
-        controller.setSignEditor(peers.signText)
+        controller.setSignEditor(roomNotice)
         checkForUpdate()
         refreshUpdateButton()
         refreshSettings()
@@ -617,7 +635,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 pet.localKeyDown(code)
             }
             pet.pressKey(code)
-            peers.recordKey(code)
+            if settingsController?.isEditingTodo != true { peers.recordKey(code) }
         case .flagsChanged:
             pet.noteInput(ProcessInfo.processInfo.systemUptime)
             let code = UInt16(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
@@ -626,7 +644,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                 incrementKeyCount()
                 pet.localKeyDown(code)
                 pet.pressKey(code)
-                peers.recordKey(code)
+                if settingsController?.isEditingTodo != true { peers.recordKey(code) }
             } else if [54, 55, 56, 58, 59, 60, 61, 62, 63].contains(code) {
                 if CGEventSource.keyState(.combinedSessionState, key: CGKeyCode(code)) {
                     if heldModifiers.insert(code).inserted {
@@ -634,7 +652,7 @@ private final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelega
                         incrementKeyCount()
                         pet.localKeyDown(code)
                         pet.pressKey(code)
-                        peers.recordKey(code)
+                        if settingsController?.isEditingTodo != true { peers.recordKey(code) }
                     }
                 } else { heldModifiers.remove(code) }
             }

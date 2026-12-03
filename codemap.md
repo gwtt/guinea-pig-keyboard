@@ -39,7 +39,10 @@ Windows 的 `%LOCALAPPDATA%\WheekKeys\settings.txt` 按行保存。从 0 起算�
 | 创建、发现和加入 | [联机设置](src/PetSettings.Network.cs) · [公开目录](src/RoomDirectory.cs) · [成员名单](src/RoomMembership.cs) | [联机设置](macos/PetSettings.swift) · [公开目录](macos/RoomDirectory.swift) · [成员名单](macos/RoomMembership.swift) |
 | 发送、接收和回放 | `LocalPeers.Tick`、`ReadPeer` 维护好友状态，`FriendDesktop.Update` 消费动作。[LocalPeers.cs](src/LocalPeers.cs) · [RoomTransport.cs](src/RoomTransport.cs) · [FriendDesktop.cs](src/FriendDesktop.cs) | `statePackets`、`apply` 维护好友状态，传输层的 `validPlaintext` 也会筛选消息。[LocalPeers.swift](macos/LocalPeers.swift) · [RoomTransport.swift](macos/RoomTransport.swift) · [FriendDesktop.swift](macos/FriendDesktop.swift) |
 | 戳一戳和投喂 | 好友列表按钮和双击好友头像共用 `TrySendInteraction`，主窗口消费收到的互动。[联机设置](src/PetSettings.Network.cs) · [桌面好友](src/FriendDesktop.cs) · [主窗口](src/App.cs) | 对应入口为 `trySendInteraction` 和 `onInteraction`，好友窗口可显示发送结果。[联机设置](macos/PetSettings.swift) · [桌面好友](macos/FriendDesktop.swift) · [主窗口](macos/main.swift) |
-| 告示牌 | `TrySetSignText` 校验、保存并刷新本机与好友状态。两端共用[告示牌边框](assets/pixel/carrot-lamp-frame.png)和[预览像素窗](assets/pixel/garden-window.png)。[App.cs](src/App.cs) · [文本规则](src/PetName.cs) · [牌子绘制](src/PixelPetScene.Sign.cs) | `saveSign`、`onSaveSign` 和 `PetView.signText` 分别处理输入、保存和绘制。[PetSettings.swift](macos/PetSettings.swift) · [main.swift](macos/main.swift) · [PetView.swift](macos/PetView.swift) |
+| 告示牌与房间告示 | `TrySetSignText` 保存房间告示，`DisplaySign` 决定本机牌面。两端共用[告示牌边框](assets/pixel/carrot-lamp-frame.png)和[预览像素窗](assets/pixel/garden-window.png)。[App.cs](src/App.cs) · [文本规则](src/PetName.cs) · [牌子绘制与点击范围](src/PixelPetScene.Sign.cs) | `saveSign`、`onSaveSign` 保存房间告示，`displaySign` 和 `PetView` 负责本机牌面与点击。[PetSettings.swift](macos/PetSettings.swift) · [main.swift](macos/main.swift) · [PetView.swift](macos/PetView.swift) |
+| 一句话待办与回看 | [本机待办存储](src/DeskTodos.cs) · [录入与日月年待办表](src/PetSettings.Todos.cs) · [桌面、历史与房间隔离回归](tools/PixelSkinSmokeTest.cs) | [本机待办存储](macos/DeskTodos.swift) · [录入与日月年待办表](macos/TodoEditorView.swift) · [面板与历史回归](macos/SmokeTest.swift) |
+
+两端在各自的 WheekKeys 用户数据目录保存 `todos.tsv`。队列按写入顺序推进，历史按记录时的本地日期归档，跨日完成的条目同时显示完成时间。房间消息 `WB1` 只发送桌面正在显示的牌面，沿用 24 个 Unicode 码点的限制。队列清空后回到单独保存的房间告示。[待办与鼠标让路设计](docs/design/sign-todos-and-hover.md)
 
 好友窗口自动跟随主宠。手动拖开后保留位置，成员进出会复用空位。开启鼠标穿透时，Windows 按住 Alt、Mac 按住 Option 可临时拖动。大小或透明度为零时始终穿透，恢复显示时丢弃隐藏期间积累的好友动作。
 

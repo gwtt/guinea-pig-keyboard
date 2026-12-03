@@ -84,7 +84,7 @@ namespace WheekKeys
                 if (groupOverlay.Visibility == Visibility.Visible) { HideGroupCode(); e.Handled = true; return; }
                 if (previewNameEditor.IsVisible) CancelPreviewRename();
                 else if (nameEditor.IsVisible) CancelRename();
-                else if (currentPage == "装扮" && currentSection == "告示牌" && signInput.Text != owner.SignText)
+                else if (currentPage == "装扮" && currentSection == "告示牌" && publicSignEditor.IsExpanded && signInput.Text != owner.SignText)
                     signInput.Text = owner.SignText;
                 else Close();
                 e.Handled = true;

@@ -38,6 +38,9 @@ final class PetView: NSView {
     }
     var onOpenSettings: (() -> Void)?
     var onPetHead: (() -> Void)?
+    var actionTodoID: UUID?
+    var onCompleteTodo: ((UUID) -> Void)?
+    private var pressedTodo: UUID?
     var onPoseChanged: (() -> Void)?
     var deskSkinID = "meadow" { didSet { if deskSkinID != oldValue { needsDisplay = true } } }
     var signText = "" {
@@ -84,6 +87,11 @@ final class PetView: NSView {
         wake(now)
     }
     override func mouseDown(with event: NSEvent) {
+        pressedTodo = nil
+        if let id = actionTodoID, !event.modifierFlags.contains(.option), hitsSign(event) {
+            if event.clickCount == 1 { pressedTodo = id }
+            return
+        }
         if event.clickCount == 2, let onPetHead = onPetHead {
             let point = convert(event.locationInWindow, from: nil)
             let scale = min(bounds.width / sceneWidth, bounds.height / 308)
@@ -96,6 +104,28 @@ final class PetView: NSView {
 
     override func rightMouseDown(with event: NSEvent) {
         onOpenSettings?()
+    }
+
+    private func hitsSign(_ event: NSEvent) -> Bool {
+        let scale = min(bounds.width / sceneWidth, bounds.height / 308)
+        guard let sign, scale > 0 else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        return sign.plate.contains(CGPoint(x: (point.x - (bounds.width - sceneWidth * scale) / 2) / scale,
+                                           y: (point.y - (bounds.height - 308 * scale) / 2) / scale))
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        if actionTodoID != nil, let event, hitsSign(event) { return true }
+        return super.acceptsFirstMouse(for: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if let id = pressedTodo {
+            pressedTodo = nil
+            if id == actionTodoID, !event.modifierFlags.contains(.option), hitsSign(event) { onCompleteTodo?(id) }
+            return
+        }
+        super.mouseUp(with: event)
     }
 
     private struct Key {

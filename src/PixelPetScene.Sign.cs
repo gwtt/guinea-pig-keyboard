@@ -11,6 +11,8 @@ namespace WheekKeys
         private string signText = "";
         private DrawingGroup signDrawing;
 
+        internal bool ContainsSign(Point point) { return signDrawing != null && signDrawing.Bounds.Contains(point); }
+
         internal string SignText
         {
             get { return signText; }

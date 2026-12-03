@@ -53,6 +53,8 @@ internal static class PixelSkinSmokeTest
             CheckAccessories(settings, owner, profile, restore);
             var signTab = LogicalElements(settings).OfType<RadioButton>().Single(tab => Equals(tab.Content, "告示牌"));
             signTab.IsChecked = true;
+            var publicSign = (Expander)Field(settings, "publicSignEditor");
+            publicSign.IsExpanded = true;
             var preview = Field(settings, "previewScene");
             var previewSign = preview.GetType().GetProperty("SignText", BindingFlags.NonPublic | BindingFlags.Instance);
             var signEditor = LogicalElements(settings).OfType<TextBox>().Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "告示牌文字");
@@ -78,6 +80,8 @@ internal static class PixelSkinSmokeTest
             signEditor.Text = "";
             saveSign.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(File.ReadAllLines(profile)[16] == "" && ((Window)owner).Width == 310, "clearing removes the local sign");
+            publicSign.IsExpanded = false;
+            CheckTodoSign(owner, settings, profileDirectory);
             CheckStartupRegistration(assembly, owner);
             FieldInfo buttonsField = settings.GetType().GetField("skinButtons", BindingFlags.Instance | BindingFlags.NonPublic);
             IDictionary buttons = (IDictionary)buttonsField.GetValue(settings);
@@ -200,6 +204,8 @@ internal static class PixelSkinSmokeTest
             ready.SetValue(owner, false);
             ((Window)owner).Close();
             if (File.Exists(profile)) File.Delete(profile);
+            foreach (string name in new[] { "todos.tsv", "todos.tsv.lock" })
+                File.Delete(Path.Combine(profileDirectory, name));
             if (Directory.Exists(profileDirectory)) Directory.Delete(profileDirectory);
             Dispatcher.CurrentDispatcher.InvokeShutdown();
         }
@@ -208,6 +214,126 @@ internal static class PixelSkinSmokeTest
     private static void Check(bool condition, string label)
     {
         if (!condition) throw new InvalidOperationException("Check failed: " + label);
+    }
+
+    private static void CheckTodoSign(object owner, Window settings, string directory)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var scene = Field(owner, "scene");
+        var network = Field(owner, "peers");
+        var store = Field(owner, "Todos");
+        var model = store.GetType();
+        var input = (TextBox)Field(settings, "todoInput");
+        Func<string> sign = () => (string)scene.GetType().GetProperty("SignText", flags).GetValue(scene, null);
+        Action<string> publicSign = text => Check((bool)owner.GetType().GetMethod("TrySetSignText", flags)
+            .Invoke(owner, new object[] { text, null }), "save room sign");
+        Action<string> click = label => LogicalElements(settings).OfType<Button>().Single(b =>
+            System.Windows.Automation.AutomationProperties.GetName(b) == label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Func<string, DateTimeOffset, bool> add = (text, at) => (bool)model.GetMethod("Add", flags).Invoke(store, new object[] { text, at, null });
+        Func<object, object> current = value => model.GetProperty("Current", flags).GetValue(value, null);
+        Func<object> reload = () => Activator.CreateInstance(model, flags, null, new object[] { directory }, null);
+        publicSign("公开营业中");
+        input.Text = "  "; click("记下");
+        Check(sign() == "公开营业中" && !string.IsNullOrEmpty(((TextBlock)Field(settings, "todoError")).Text), "blank task rejected");
+        input.Text = "  寄出样品  "; click("记下");
+        string longText = string.Concat(Enumerable.Repeat("🥕", 28)) + "核对明细";
+        input.Text = longText; click("记下");
+        Check(input.Text == "" && sign() == "☐ 寄出样品" && (string)Field(current(reload()), "Text") == "寄出样品", "first task persists on the carrot sign");
+        Check((string)network.GetType().GetField("SignText").GetValue(network) == sign()
+            && File.ReadAllLines(Path.Combine(directory, "settings.txt"))[16] == "公开营业中", "only the current sign is shared and the old notice is preserved");
+        var recipient = Activator.CreateInstance(network.GetType(), true);
+        const string brokerKey = "WHEEKKEYS_ROOM_BROKER";
+        string previousBroker = Environment.GetEnvironmentVariable(brokerKey);
+        try
+        {
+            Environment.SetEnvironmentVariable(brokerKey, "invalid");
+            network.GetType().GetMethod("EnterRoom").Invoke(network, new object[] { "ABCDEFGHIJKLMNOP47UL", true, true, null });
+        }
+        finally { Environment.SetEnvironmentVariable(brokerKey, previousBroker); }
+        var transport = Field(network, "room");
+        transport.GetType().GetField("connected", flags).SetValue(transport, true);
+        CheckTodoBroadcast(owner, recipient, 1.0, "☐ 寄出样品");
+        publicSign("晚点再聊");
+        Check(sign() == "☐ 寄出样品", "editing the fallback notice keeps the current todo on the sign");
+        Check((bool)scene.GetType().GetMethod("ContainsSign", flags).Invoke(scene, new object[] { new Point(455, 245) })
+            && !(bool)scene.GetType().GetMethod("ContainsSign", flags).Invoke(scene, new object[] { new Point(150, 170) }), "only the drawn sign accepts a task click");
+        click("完成");
+        string shortened = "☐ " + string.Concat(Enumerable.Repeat("🥕", 21)) + "…";
+        Check(sign() == shortened && (string)Field(current(store), "Text") == longText, "finishing advances to the next task with its full text preserved");
+        CheckTodoBroadcast(owner, recipient, 1.1, shortened);
+        new WindowInteropHelper(settings).EnsureHandle();
+        click("待办表");
+        var history = (Window)Field(settings, "historyWindow");
+        var list = (ListBox)Field(settings, "historyList");
+        var period = (ComboBox)Field(settings, "historyPeriod");
+        var date = (DatePicker)Field(settings, "historyDate");
+        Func<string[]> labels = () => list.Items.Cast<object>().Select(row =>
+            (string)row.GetType().GetProperty("Label").GetValue(row, null)).ToArray();
+        try
+        {
+            string[] today = labels();
+            Check(today.Any(line => line.Contains("☑") && line.Contains("寄出样品")) && today.Any(line => line.Contains(longText)), "today shows complete sentences and statuses");
+            list.SelectedIndex = Array.FindIndex(today, line => line.Contains(longText));
+            ((Button)Field(settings, "finishSelected")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(sign() == "晚点再聊" && current(reload()) == null, "history completion restores the saved room notice");
+            CheckTodoBroadcast(owner, recipient, 1.2, "晚点再聊");
+            publicSign("");
+            Check(sign() == "", "empty queue with no public sign hides the board");
+            CheckTodoBroadcast(owner, recipient, 1.3, "");
+            var dec31 = new DateTimeOffset(2001, 12, 31, 22, 4, 0, TimeSpan.FromHours(8));
+            Check(add("跨年完成", dec31), "save a year-end task");
+            var id = Field(current(store), "Id");
+            Check((bool)model.GetMethod("Complete", flags).Invoke(store, new object[] { id, dec31.AddHours(4), null }), "complete next year");
+            Check(add("同月", dec31.AddDays(-11)) && add("同年", dec31.AddMonths(-1)) && add("次年", dec31.AddDays(1)), "save entries in adjacent periods");
+            date.SelectedDate = dec31.Date;
+            string[] day = labels();
+            Check(day.Length == 2 && day[1].Contains("跨年完成") && day[1].Contains("完成于 2002-01-01 02:04"), "day groups by capture date and shows cross-year completion time");
+            period.SelectedIndex = 1;
+            Check(labels().Length == 4 && labels().Any(line => line.Contains("同月")), "month groups two dates in December");
+            period.SelectedIndex = 2;
+            string[] year = labels();
+            Check(year.Length == 5 && year.Any(line => line.Contains("同年")) && !year.Any(line => line.Contains("次年")), "year groups November and December only");
+            DateTime previous = date.SelectedDate.Value;
+            LogicalElements(history).OfType<Button>().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == "下一期")
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(date.SelectedDate == previous.AddYears(1) && labels().Length == 2 && labels()[1].Contains("次年"), "year navigation shows the next year's entries");
+            using (new FileStream(Path.Combine(directory, "todos.tsv.lock"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+                Check(!add("锁冲突", dec31), "busy store rejects a write");
+            Check((string)Field(current(reload()), "Text") == "同月", "failed writes preserve the queue");
+            while (current(store) != null)
+                Check((bool)owner.GetType().GetMethod("CompleteTodo", flags).Invoke(owner, new object[] { Field(current(store), "Id"), null }), "drain remaining test tasks");
+        }
+        finally { history.Close(); ((IDisposable)network).Dispose(); ((IDisposable)recipient).Dispose(); }
+        Console.WriteLine("PASS: room receives only the current todo sign, queue persistence, long text, write failure, daily/monthly/yearly local history");
+    }
+
+    private static void CheckTodoBroadcast(object owner, object recipient, double now, string expected)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+        var host = Field(owner, "peers");
+        object skin = owner.GetType().GetProperty("ActiveSkin", flags).GetValue(owner, null);
+        object accessories = owner.GetType().GetProperty("Accessories", flags).GetValue(owner, null);
+        host.GetType().GetMethod("Tick").Invoke(host, new object[] { now, skin, 0L, 0L, "", accessories });
+        var room = Field(host, "room");
+        var pending = (System.Collections.Generic.Queue<string>)Field(room, "outgoing");
+        var ready = (System.Threading.SemaphoreSlim)Field(room, "outgoingReady");
+        int signs = 0;
+        while (ready.Wait(0))
+        {
+            string packet = pending.Dequeue();
+            if (packet.StartsWith("WB1|", StringComparison.Ordinal))
+            {
+                string[] fields = packet.Split('|');
+                Check(fields.Length == 3 && System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(fields[2])) == expected,
+                    "room payload contains exactly the current caption");
+                signs++;
+            }
+            recipient.GetType().GetMethod("ReadPeer", flags).Invoke(recipient, new object[] { packet, now });
+        }
+        var members = (IDictionary)recipient.GetType().GetProperty("Members").GetValue(recipient, null);
+        object peer = members[(string)Field(host, "session")];
+        Check(signs == 1 && peer != null && (string)peer.GetType().GetField("SignText").GetValue(peer) == expected,
+            "friend receives the updated caption on the next room tick");
     }
 
     private static void CheckAccessories(Window settings, object owner, string profile, MethodInfo restore)
@@ -457,6 +583,26 @@ internal static class PixelSkinSmokeTest
                     actions = ((IEnumerable)pending).Cast<object>().ToArray();
                     Check(actions.Length == 1 && (int)actions[0].GetType().GetField("Scan").GetValue(actions[0]) == 0x10,
                         "联机页打开时按 Q 也只同步一次真实键位");
+                    pending.GetType().GetMethod("Clear").Invoke(pending, null);
+                    var panelField = owner.GetType().GetField("settingsWindow", flags);
+                    object originalPanel = panelField.GetValue(owner);
+                    panelField.SetValue(owner, settings);
+                    try
+                    {
+                        tabs.Single(tab => Equals(tab.Content, "装扮")).IsChecked = true;
+                        tabs.Single(tab => Equals(tab.Content, "告示牌")).IsChecked = true;
+                        var draft = (TextBox)Field(settings, "todoInput");
+                        settings.UpdateLayout();
+                        draft.BringIntoView();
+                        Pump();
+                        draft.Focus();
+                        Check((bool)settings.GetType().GetProperty("IsEditingTodo", flags).GetValue(settings, null),
+                            "待办输入框获得焦点 (visible=" + draft.IsVisible + ", active=" + settings.IsActive + ", page=" + Field(settings, "currentPage") + ", section=" + Field(settings, "currentSection") + ")");
+                        onKey.Invoke(owner, new object[] { 0x10, true });
+                        Check(((ICollection)pending).Count == 0, "动作分享开启时，记录下一条待办的按键仍然只留在本机");
+                        tabs.Single(tab => Equals(tab.Content, "房间")).IsChecked = true;
+                    }
+                    finally { panelField.SetValue(owner, originalPanel); }
                     settings.Hide();
                 }
                 click("退出房间");

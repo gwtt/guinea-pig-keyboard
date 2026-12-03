@@ -130,7 +130,12 @@ namespace WheekKeys
             };
             noticeTimer.Tick += delegate { noticeTimer.Stop(); signMessage.Visibility = Visibility.Collapsed; };
             RefreshSignDraft();
-            return CardFrame(rows);
+            publicSignEditor = new Expander { Header = "房间告示", Content = rows, Margin = new Thickness(0, 10, 0, 0) };
+            publicSignEditor.Expanded += delegate { RefreshPreview(); };
+            publicSignEditor.Collapsed += delegate { RefreshPreview(); };
+            var editor = BuildTodoEditor();
+            editor.Children.Add(publicSignEditor);
+            return CardFrame(editor);
         }
 
         private void RefreshSignDraft()
@@ -153,7 +158,9 @@ namespace WheekKeys
 
         private void UpdateSignButton()
         {
-            string title = string.IsNullOrWhiteSpace(signInput.Text) ? "收起牌子" : owner.Network.Enabled ? "保存并同步到房间" : "保存牌子";
+            bool empty = string.IsNullOrWhiteSpace(signInput.Text);
+            string title = owner.Todos.Current != null ? (empty ? "清除房间告示" : "保存房间告示")
+                : empty ? "收起牌子" : owner.Network.Enabled ? "保存并同步到房间" : "保存牌子";
             ((TextBlock)saveSign.Content).Text = title;
             AutomationProperties.SetName(saveSign, title);
         }
@@ -164,7 +171,7 @@ namespace WheekKeys
             bool saved = owner.TrySetSignText(signInput.Text, out error);
             if (saved) { signInput.Text = owner.SignText; RefreshPreview(); }
             signMessage.Foreground = saved ? Sage : Danger;
-            signMessage.Text = saved ? (owner.SignText.Length == 0 ? "已收起" : "已保存") : error;
+            signMessage.Text = saved ? (owner.SignText.Length == 0 ? "已清空房间告示" : "已保存") : error;
             signMessage.Visibility = Visibility.Visible;
             if (saved) { noticeTimer.Stop(); noticeTimer.Start(); }
         }
@@ -178,7 +185,7 @@ namespace WheekKeys
             previewScene.Accessories = owner.Accessories;
             previewScene.Desk = owner.ActiveDeskSkin;
             previewScene.ShowKeyLabels = owner.LabelsVisible;
-            previewScene.SignText = sign ? draftPreview : owner.SignText;
+            previewScene.SignText = sign && publicSignEditor.IsExpanded ? draftPreview : owner.DisplaySign;
             previewName.Text = string.IsNullOrEmpty(owner.Nickname) ? owner.ActiveSkin.Name : owner.Nickname;
             previewName.ToolTip = previewName.Text;
             previewCoat.Text = owner.ActiveSkin.Group + " · " + owner.ActiveSkin.Name + "  /  " + owner.ActiveDeskSkin.Name;
